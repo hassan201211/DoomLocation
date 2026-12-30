@@ -1,0 +1,114 @@
+// Stub header matching jkcoxson/idevice ffi/idevice.h (cbindgen output).
+// Overwritten automatically by CI after building idevice-ffi for aarch64-apple-ios.
+
+#ifndef IDEVICE_H
+#define IDEVICE_H
+
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/types.h>
+#include <sys/socket.h>
+
+typedef socklen_t idevice_socklen_t;
+typedef struct sockaddr idevice_sockaddr;
+
+#define LOCKDOWN_PORT 62078
+
+typedef enum IdeviceLogLevel {
+    Disabled = 0,
+    ErrorLevel = 1,
+    Warn = 2,
+    Info = 3,
+    Debug = 4,
+    Trace = 5,
+} IdeviceLogLevel;
+
+typedef enum IdeviceLoggerError {
+    Success = 0,
+    FileError = -1,
+    AlreadyInitialized = -2,
+    InvalidPathString = -3,
+} IdeviceLoggerError;
+
+typedef struct AdapterHandle AdapterHandle;
+typedef struct CoreDeviceProxyHandle CoreDeviceProxyHandle;
+typedef struct IdevicePairingFile IdevicePairingFile;
+typedef struct IdeviceProviderHandle IdeviceProviderHandle;
+typedef struct LocationSimulationHandle LocationSimulationHandle;
+typedef struct LocationSimulationServiceHandle LocationSimulationServiceHandle;
+typedef struct ReadWriteOpaque ReadWriteOpaque;
+typedef struct RemoteServerHandle RemoteServerHandle;
+typedef struct RsdHandshakeHandle RsdHandshakeHandle;
+
+typedef struct IdeviceFfiError {
+    int32_t code;
+    int32_t sub_code;
+    const char *message;
+} IdeviceFfiError;
+
+enum IdeviceLoggerError idevice_init_logger(enum IdeviceLogLevel console_level,
+                                            enum IdeviceLogLevel file_level,
+                                            char *file_path);
+
+void idevice_error_free(struct IdeviceFfiError *err);
+
+struct IdeviceFfiError *idevice_pairing_file_read(const char *path,
+                                                  struct IdevicePairingFile **pairing_file);
+
+struct IdeviceFfiError *idevice_pairing_file_from_bytes(const uint8_t *data,
+                                                        uintptr_t size,
+                                                        struct IdevicePairingFile **pairing_file);
+
+void idevice_pairing_file_free(struct IdevicePairingFile *pairing_file);
+
+struct IdeviceFfiError *idevice_tcp_provider_new(const idevice_sockaddr *ip,
+                                                 struct IdevicePairingFile *pairing_file,
+                                                 const char *label,
+                                                 struct IdeviceProviderHandle **provider);
+
+void idevice_provider_free(struct IdeviceProviderHandle *provider);
+
+struct IdeviceFfiError *core_device_proxy_connect(struct IdeviceProviderHandle *provider,
+                                                  struct CoreDeviceProxyHandle **client);
+
+struct IdeviceFfiError *core_device_proxy_get_server_rsd_port(struct CoreDeviceProxyHandle *handle,
+                                                              uint16_t *port);
+
+struct IdeviceFfiError *core_device_proxy_create_tcp_adapter(struct CoreDeviceProxyHandle *handle,
+                                                             struct AdapterHandle **adapter);
+
+void core_device_proxy_free(struct CoreDeviceProxyHandle *handle);
+
+struct IdeviceFfiError *adapter_connect(struct AdapterHandle *adapter_handle,
+                                        uint16_t port,
+                                        struct ReadWriteOpaque **stream_handle);
+
+struct IdeviceFfiError *adapter_close(struct AdapterHandle *handle);
+
+void adapter_free(struct AdapterHandle *handle);
+
+struct IdeviceFfiError *rsd_handshake_new(struct ReadWriteOpaque *socket,
+                                          struct RsdHandshakeHandle **handle);
+
+void rsd_handshake_free(struct RsdHandshakeHandle *handle);
+
+struct IdeviceFfiError *remote_server_connect_rsd(struct AdapterHandle *provider,
+                                                  struct RsdHandshakeHandle *handshake,
+                                                  struct RemoteServerHandle **handle);
+
+void remote_server_free(struct RemoteServerHandle *handle);
+
+struct IdeviceFfiError *location_simulation_new(struct RemoteServerHandle *server,
+                                                struct LocationSimulationHandle **handle);
+
+struct IdeviceFfiError *location_simulation_set(struct LocationSimulationHandle *handle,
+                                                double latitude,
+                                                double longitude);
+
+struct IdeviceFfiError *location_simulation_clear(struct LocationSimulationHandle *handle);
+
+void location_simulation_free(struct LocationSimulationHandle *handle);
+
+#endif /* IDEVICE_H */

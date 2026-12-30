@@ -1,0 +1,95 @@
+/* App & General */
+"app.name" = "DoomLocation";
+"common.cancel" = "إلغاء";
+"common.save" = "حفظ";
+"common.delete" = "حذف";
+"common.done" = "تم";
+"common.close" = "إغلاق";
+"common.ok" = "حسناً";
+"common.error" = "خطأ";
+"common.active" = "نشط";
+"common.inactive" = "متوقف";
+"common.loaded" = "جاهز";
+"common.missing" = "غير موجود";
+"common.real" = "حقيقي";
+
+/* Search Bar */
+"search.placeholder" = "ابحث عن مدينة أو عنوان أو دولة...";
+"search.no_results" = "لم يتم العثور على نتائج";
+
+/* Status Pill */
+"status.vpn" = "VPN";
+"status.gps" = "GPS";
+"status.pairing" = "الاقتران";
+"status.vpn_connected" = "متصل";
+"status.vpn_connecting" = "جاري الاتصال";
+"status.vpn_disconnected" = "متوقف";
+"status.gps_active" = "مُحاكي";
+"status.gps_real" = "حقيقي";
+
+/* Primary Controls */
+"action.start_combined" = "تشغيل الموقع والـ VPN";
+"action.start_gps" = "تشغيل محاكاة GPS";
+"action.start_vpn" = "تشغيل WireGuard VPN";
+"action.stop_restore" = "إيقاف واستعادة الموقع";
+"action.connecting" = "جاري التفعيل...";
+"action.import_pairing" = "ملف الاقتران";
+"action.manage_vpn" = "WireGuard";
+"action.favorites" = "المفضلة";
+"action.settings" = "الإعدادات";
+"action.save_favorite" = "حفظ النقطة";
+"action.recenter" = "توسيط";
+
+/* Country Cards */
+"countries.quick_select" = "اختيار سريع للدول";
+"countries.wg_ready" = "WG جاهز";
+"countries.gps_only" = "GPS";
+
+/* Favorites */
+"favorites.title" = "المواقع المحفوظة";
+"favorites.empty_title" = "لا توجد مواقع مفضلة";
+"favorites.empty_subtitle" = "انقر على أي نقطة في الخريطة ثم اضغط حفظ النقطة لإضافتها هنا.";
+"favorites.add_title" = "حفظ الموقع";
+"favorites.name_placeholder" = "اسم الموقع (مثال: مكتب لندن)";
+
+/* Settings */
+"settings.title" = "الإعدادات";
+"settings.section.mode" = "وضع التشغيل";
+"settings.mode.combined" = "الوضع المدمج (VPN + GPS)";
+"settings.mode.gps_only" = "محاكاة GPS فقط";
+"settings.mode.vpn_only" = "VPN فقط";
+"settings.section.pairing" = "ملف الاقتران (.mobiledevicepairing)";
+"settings.pairing.status_loaded" = "تم تحميل ملف الاقتران";
+"settings.pairing.status_missing" = "لم يتم استيراد ملف اقتران";
+"settings.pairing.replace" = "استيراد / استبدال ملف الاقتران";
+"settings.pairing.delete" = "حذف ملف الاقتران";
+"settings.pairing.device_ip" = "عنوان IP للجهاز المستهدف (Lockdown)";
+"settings.pairing.device_ip_hint" = "استخدم 10.7.0.1 لنفق loopback المحلي أو عنوان IP الجهاز على الشبكة (منفذ 62078).";
+"settings.section.wireguard" = "إعدادات WireGuard لكل دولة";
+"settings.wireguard.manage_all" = "إدارة ملفات الدول";
+"settings.wireguard.configured_count" = "تم إعداد %d من أصل %d دولة";
+"settings.section.routing" = "قيد الـ VPN الواحد في iOS والتوجيه المقسّم";
+"settings.routing.exclude_local" = "استثناء مسارات RSD / DVT المحلية";
+"settings.routing.exclude_local_desc" = "يستثني 127.0.0.0/8 و 10.7.0.0/16 و 169.254.0.0/16 و IPv6 المحلي من نفق WireGuard لضمان عدم حجب اتصال RSD/DVT.";
+"settings.routing.guide_title" = "تنبيه: نظام iOS يسمح بنفق VPN واحد فقط";
+"settings.routing.guide_body" = "يسمح نظام iOS بتشغيل نفق NetworkExtension واحد فقط في نفس الوقت. في الوضع المدمج يقوم DoomLocation باستثناء مسارات loopback و RSD تلقائياً داخل PacketTunnelProvider. إذا كنت تعتمد على تطبيق loopback VPN منفصل (مثل LocalDevVPN/StosVPN) للوصول إلى lockdownd، استخدم وضع GPS فقط لتثبيت الإحداثيات، أو استخدم جلسة اقتران عبر Wi-Fi مع تفعيل استثناء المسارات المحلية.";
+"settings.section.language" = "لغة التطبيق";
+"settings.language.system" = "لغة النظام";
+"settings.language.en" = "English";
+"settings.language.ar" = "العربية (RTL)";
+
+/* WireGuard Config Manager */
+"wg.title" = "ملفات WireGuard";
+"wg.import_file" = "استيراد ملف .conf";
+"wg.paste_clipboard" = "لصق من الحافظة";
+"wg.clear_config" = "حذف الإعداد";
+"wg.placeholder" = "[Interface]\nPrivateKey = ...\nAddress = 10.66.66.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ...\nEndpoint = vpn.example.com:51820\nAllowedIPs = 0.0.0.0/0, ::/0";
+"wg.valid" = "إعداد WireGuard صالح";
+"wg.invalid" = "إعداد غير صالح";
+"wg.endpoint" = "الخادم (Endpoint)";
+"wg.no_config" = "لا يوجد ملف WireGuard مخصص";
+
+/* Errors & Alerts */
+"error.no_pairing" = "يرجى استيراد ملف .mobiledevicepairing أولاً.";
+"error.no_wg_config" = "لا يوجد ملف WireGuard مخصص لدولة %@. افتح إعدادات WireGuard لاستيراد أو لصق ملف.";
+"error.invalid_ip" = "عنوان IP للجهاز المستهدف غير صالح.";

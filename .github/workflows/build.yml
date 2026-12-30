@@ -1,0 +1,159 @@
+name: Build DoomLocation iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build Unsigned IPA (arm64)
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout DoomLocation
+        uses: actions/checkout@v4
+
+      - name: Select Xcode & Print Environment
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          swift --version
+
+      - name: Install XcodeGen and Go
+        run: |
+          brew update
+          brew install xcodegen go
+          xcodegen --version
+          go version
+
+      - name: Configure Rust Toolchain (aarch64-apple-ios)
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo Registry & Git
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-idevice-${{ hashFiles('.github/workflows/build.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-idevice-
+
+      - name: Clone & Build jkcoxson/idevice FFI (aarch64-apple-ios)
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/idevice
+          git clone --depth 1 https://github.com/jkcoxson/idevice.git /tmp/idevice
+
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          pushd /tmp/idevice/ffi
+          BINDGEN_EXTRA_CLANG_ARGS="--sysroot=${SDK_PATH}" \
+          IPHONEOS_DEPLOYMENT_TARGET="16.0" \
+          cargo build --release --target aarch64-apple-ios --no-default-features --features "ring full"
+          popd
+
+          mkdir -p Vendor/IDevice/include Vendor/IDevice/lib
+          cp /tmp/idevice/ffi/idevice.h Vendor/IDevice/include/idevice.h
+          cp /tmp/idevice/target/aarch64-apple-ios/release/libidevice_ffi.a Vendor/IDevice/lib/libidevice_ffi.a
+
+          ls -lh Vendor/IDevice/include/idevice.h Vendor/IDevice/lib/libidevice_ffi.a
+          lipo -info Vendor/IDevice/lib/libidevice_ffi.a
+
+      - name: Build WireGuardKitGo Static Library (libwg-go.a)
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/wireguard-apple
+          git clone --depth 1 https://github.com/WireGuard/wireguard-apple.git /tmp/wireguard-apple
+
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          CLANG_BIN="$(xcrun --sdk iphoneos --find clang)"
+
+          mkdir -p "${GITHUB_WORKSPACE}/Vendor/WireGuardGo/lib"
+
+          pushd /tmp/wireguard-apple/Sources/WireGuardKitGo
+          CC="${CLANG_BIN}" \
+          CGO_ENABLED=1 \
+          GOOS=ios \
+          GOARCH=arm64 \
+          CGO_CFLAGS="-isysroot ${SDK_PATH} -arch arm64 -miphoneos-version-min=16.0" \
+          CGO_LDFLAGS="-isysroot ${SDK_PATH} -arch arm64 -miphoneos-version-min=16.0" \
+          go build -ldflags="-w" -trimpath -v \
+            -o "${GITHUB_WORKSPACE}/Vendor/WireGuardGo/lib/libwg-go.a" \
+            -buildmode=c-archive
+          popd
+
+          rm -f "${GITHUB_WORKSPACE}/Vendor/WireGuardGo/lib/libwg-go.h"
+          ls -lh Vendor/WireGuardGo/lib/libwg-go.a
+          lipo -info Vendor/WireGuardGo/lib/libwg-go.a
+
+      - name: Generate Xcode Project with XcodeGen
+        run: |
+          xcodegen generate --spec project.yml
+          ls -la DoomLocation.xcodeproj
+
+      - name: Build DoomLocation (iphoneos Release, Unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project DoomLocation.xcodeproj \
+            -scheme DoomLocation \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package DoomLocation-unsigned.ipa
+        run: |
+          set -euo pipefail
+          PRODUCTS_DIR="build/DerivedData/Build/Products/Release-iphoneos"
+          APP_PATH="${PRODUCTS_DIR}/DoomLocation.app"
+          EXT_PATH="${PRODUCTS_DIR}/DoomTunnelExtension.appex"
+
+          if [ ! -d "${APP_PATH}" ]; then
+            echo "ERROR: DoomLocation.app not found at ${APP_PATH}"
+            ls -la "${PRODUCTS_DIR}"
+            exit 1
+          fi
+
+          rm -rf Payload DoomLocation-unsigned.ipa
+          mkdir -p Payload
+          cp -R "${APP_PATH}" Payload/
+
+          # Ensure Network Extension is embedded inside PlugIns
+          if [ ! -d "Payload/DoomLocation.app/PlugIns/DoomTunnelExtension.appex" ] && [ -d "${EXT_PATH}" ]; then
+            mkdir -p "Payload/DoomLocation.app/PlugIns"
+            cp -R "${EXT_PATH}" "Payload/DoomLocation.app/PlugIns/"
+          fi
+
+          echo "=== Packaged App Structure ==="
+          ls -la Payload/DoomLocation.app
+          ls -la Payload/DoomLocation.app/PlugIns || true
+
+          zip -r -y DoomLocation-unsigned.ipa Payload
+          ls -lh DoomLocation-unsigned.ipa
+
+      - name: Upload DoomLocation-unsigned.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DoomLocation-unsigned-ipa
+          path: DoomLocation-unsigned.ipa
+          retention-days: 30

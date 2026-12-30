@@ -1,0 +1,107 @@
+import CoreLocation
+import Foundation
+
+/// Persists favorite coordinates and per-country WireGuard `.conf` profiles.
+@MainActor
+final class FavoritesStore: ObservableObject {
+    @Published private(set) var favorites: [FavoriteLocation] = []
+    @Published private(set) var wireGuardConfigs: [String: String] = [:]
+
+    private let defaults = AppConstants.sharedDefaults
+
+    init() {
+        loadFavorites()
+        loadWireGuardConfigs()
+    }
+
+    // MARK: - Favorites
+
+    func addFavorite(
+        name: String,
+        subtitle: String = "",
+        coordinate: CLLocationCoordinate2D,
+        countryCode: String? = nil
+    ) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let entry = FavoriteLocation(
+            name: trimmed,
+            subtitle: subtitle,
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude,
+            countryCode: countryCode
+        )
+        favorites.insert(entry, at: 0)
+        persistFavorites()
+    }
+
+    func removeFavorite(id: UUID) {
+        favorites.removeAll { $0.id == id }
+        persistFavorites()
+    }
+
+    func removeFavorites(at offsets: IndexSet) {
+        favorites.remove(atOffsets: offsets)
+        persistFavorites()
+    }
+
+    private func loadFavorites() {
+        guard let data = defaults.data(forKey: AppConstants.StorageKey.favorites),
+              let decoded = try? JSONDecoder().decode([FavoriteLocation].self, from: data) else {
+            favorites = []
+            return
+        }
+        favorites = decoded
+    }
+
+    private func persistFavorites() {
+        if let encoded = try? JSONEncoder().encode(favorites) {
+            defaults.set(encoded, forKey: AppConstants.StorageKey.favorites)
+        }
+    }
+
+    // MARK: - WireGuard Configs Per Country
+
+    func config(for countryCode: String) -> String? {
+        wireGuardConfigs[countryCode]
+    }
+
+    func parsedConfig(for countryCode: String) -> ParsedWireGuardConfig? {
+        guard let raw = wireGuardConfigs[countryCode] else { return nil }
+        return try? WireGuardConfigParser.parse(raw, name: countryCode)
+    }
+
+    func hasConfig(for countryCode: String) -> Bool {
+        guard let raw = wireGuardConfigs[countryCode] else { return false }
+        return !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var configuredCountryCount: Int {
+        CountryPreset.presets.filter { hasConfig(for: $0.id) }.count
+    }
+
+    func saveConfig(_ configText: String, for countryCode: String) throws {
+        let trimmed = configText.trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try WireGuardConfigParser.parse(trimmed, name: countryCode)
+        wireGuardConfigs[countryCode] = trimmed
+        persistWireGuardConfigs()
+    }
+
+    func deleteConfig(for countryCode: String) {
+        wireGuardConfigs.removeValue(forKey: countryCode)
+        persistWireGuardConfigs()
+    }
+
+    private func loadWireGuardConfigs() {
+        guard let dict = defaults.dictionary(forKey: AppConstants.StorageKey.wireGuardConfigs) as? [String: String] else {
+            wireGuardConfigs = [:]
+            return
+        }
+        wireGuardConfigs = dict
+    }
+
+    private func persistWireGuardConfigs() {
+        defaults.set(wireGuardConfigs, forKey: AppConstants.StorageKey.wireGuardConfigs)
+    }
+}

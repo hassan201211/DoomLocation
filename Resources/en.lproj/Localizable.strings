@@ -1,0 +1,95 @@
+/* App & General */
+"app.name" = "DoomLocation";
+"common.cancel" = "Cancel";
+"common.save" = "Save";
+"common.delete" = "Delete";
+"common.done" = "Done";
+"common.close" = "Close";
+"common.ok" = "OK";
+"common.error" = "Error";
+"common.active" = "Active";
+"common.inactive" = "Off";
+"common.loaded" = "Loaded";
+"common.missing" = "Missing";
+"common.real" = "Real";
+
+/* Search Bar */
+"search.placeholder" = "Search city, address, or country...";
+"search.no_results" = "No places found";
+
+/* Status Pill */
+"status.vpn" = "VPN";
+"status.gps" = "GPS";
+"status.pairing" = "Pair";
+"status.vpn_connected" = "Connected";
+"status.vpn_connecting" = "Connecting";
+"status.vpn_disconnected" = "Off";
+"status.gps_active" = "Spoofed";
+"status.gps_real" = "Real";
+
+/* Primary Controls */
+"action.start_combined" = "Start Location & VPN";
+"action.start_gps" = "Start GPS Simulation";
+"action.start_vpn" = "Start WireGuard VPN";
+"action.stop_restore" = "Stop & Restore";
+"action.connecting" = "Connecting...";
+"action.import_pairing" = "Import Pairing";
+"action.manage_vpn" = "WireGuard";
+"action.favorites" = "Favorites";
+"action.settings" = "Settings";
+"action.save_favorite" = "Save Pin";
+"action.recenter" = "Recenter";
+
+/* Country Cards */
+"countries.quick_select" = "Quick Presets";
+"countries.wg_ready" = "WG Ready";
+"countries.gps_only" = "GPS";
+
+/* Favorites */
+"favorites.title" = "Saved Locations";
+"favorites.empty_title" = "No Favorites Yet";
+"favorites.empty_subtitle" = "Tap any point on the map and press Save Pin to bookmark your favorite spots.";
+"favorites.add_title" = "Save Location";
+"favorites.name_placeholder" = "Location label (e.g. London Office)";
+
+/* Settings */
+"settings.title" = "Settings";
+"settings.section.mode" = "Operation Mode";
+"settings.mode.combined" = "Combined (VPN + GPS)";
+"settings.mode.gps_only" = "GPS Only";
+"settings.mode.vpn_only" = "VPN Only";
+"settings.section.pairing" = "Pairing File (.mobiledevicepairing)";
+"settings.pairing.status_loaded" = "Pairing File Loaded";
+"settings.pairing.status_missing" = "No Pairing File Imported";
+"settings.pairing.replace" = "Import / Replace Pairing File";
+"settings.pairing.delete" = "Remove Pairing File";
+"settings.pairing.device_ip" = "Target Device IP (Lockdown)";
+"settings.pairing.device_ip_hint" = "Use 10.7.0.1 for local loopback VPN or your device Wi-Fi/tunnel IP (port 62078).";
+"settings.section.wireguard" = "WireGuard Country Profiles";
+"settings.wireguard.manage_all" = "Manage Country Configs";
+"settings.wireguard.configured_count" = "%d of %d countries configured";
+"settings.section.routing" = "iOS Single-VPN & Split-Tunneling";
+"settings.routing.exclude_local" = "Exclude Local RSD / DVT Routes";
+"settings.routing.exclude_local_desc" = "Excludes 127.0.0.0/8, 10.7.0.0/16, 169.254.0.0/16, and link-local IPv6 from WireGuard so local lockdown/RSD traffic stays reachable.";
+"settings.routing.guide_title" = "iOS Single Active VPN Constraint";
+"settings.routing.guide_body" = "iOS allows only one active NetworkExtension VPN tunnel at a time. In Combined Mode, DoomLocation injects local loopback/RSD route exclusions directly inside PacketTunnelProvider. If you rely on a separate loopback VPN app (like LocalDevVPN/StosVPN) to reach lockdownd, switch to GPS Only mode while locking coordinates, or connect over a trusted Wi-Fi pairing session with Exclude Local Routes enabled.";
+"settings.section.language" = "App Language";
+"settings.language.system" = "System Default";
+"settings.language.en" = "English";
+"settings.language.ar" = "العربية (RTL)";
+
+/* WireGuard Config Manager */
+"wg.title" = "WireGuard Configs";
+"wg.import_file" = "Import .conf File";
+"wg.paste_clipboard" = "Paste from Clipboard";
+"wg.clear_config" = "Remove Config";
+"wg.placeholder" = "[Interface]\nPrivateKey = ...\nAddress = 10.66.66.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ...\nEndpoint = vpn.example.com:51820\nAllowedIPs = 0.0.0.0/0, ::/0";
+"wg.valid" = "Valid WireGuard configuration";
+"wg.invalid" = "Invalid configuration";
+"wg.endpoint" = "Endpoint";
+"wg.no_config" = "No WireGuard profile assigned";
+
+/* Errors & Alerts */
+"error.no_pairing" = "Please import a .mobiledevicepairing file first.";
+"error.no_wg_config" = "No WireGuard .conf profile is assigned for %@. Open WireGuard settings to import or paste one.";
+"error.invalid_ip" = "Invalid target device IP address.";

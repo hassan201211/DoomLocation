@@ -1,0 +1,24 @@
+# Generated Xcode project & build artifacts
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+build/
+Payload/
+*.ipa
+*.xcarchive
+
+# Compiled vendor static libs (built in CI)
+Vendor/IDevice/lib/*.a
+Vendor/WireGuardGo/lib/*.a
+
+# macOS / Windows metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.orig
+
+# SwiftPM / IDE
+.build/
+.swiftpm/
+xcuserdata/
