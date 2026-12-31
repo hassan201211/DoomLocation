@@ -4,7 +4,36 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// MARK: - Main Screen
+// MARK: - Root Tabs
+
+enum DoomTab: Int, CaseIterable, Identifiable {
+    case map = 0
+    case favorites = 1
+    case vpn = 2
+    case settings = 3
+
+    var id: Int { rawValue }
+
+    var icon: String {
+        switch self {
+        case .map: return "map.fill"
+        case .favorites: return "star.fill"
+        case .vpn: return "shield.lefthalf.filled"
+        case .settings: return "gearshape.fill"
+        }
+    }
+
+    var titleKey: String {
+        switch self {
+        case .map: return "tab.map"
+        case .favorites: return "tab.favorites"
+        case .vpn: return "tab.vpn"
+        case .settings: return "tab.settings"
+        }
+    }
+}
+
+// MARK: - Main Screen with Floating Bottom Tab Dock
 
 struct ContentView: View {
     @EnvironmentObject private var l10n: LocalizationController
@@ -13,6 +42,7 @@ struct ContentView: View {
     @EnvironmentObject private var vpnManager: VPNManager
     @EnvironmentObject private var locationSpoofer: LocationSpoofer
 
+    @State private var activeTab: DoomTab = .map
     @State private var selectedCountry: CountryPreset = CountryPreset.presets[0]
     @State private var targetCoordinate: CLLocationCoordinate2D = CountryPreset.presets[0].coordinate
     @State private var mapRecenterToken = UUID()
@@ -29,15 +59,10 @@ struct ContentView: View {
     @State private var isCardExpanded = true
     @GestureState private var dragTranslation: CGFloat = 0
 
-    // Sheets & Importers
-    @State private var showSettings = false
-    @State private var showWireGuardManager = false
-    @State private var showFavoritesSheet = false
+    // Alerts & Importers
     @State private var showSaveFavoriteAlert = false
     @State private var newFavoriteName = ""
     @State private var showPairingImporter = false
-
-    // Error / Feedback toast
     @State private var alertMessage: String?
     @State private var isPrimaryBusy = false
 
@@ -53,88 +78,53 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ZStack {
-            // 1. Full-screen dark interactive MapKit canvas
-            InteractiveDarkMapView(
-                selectedCoordinate: $targetCoordinate,
-                isSpoofingActive: locationSpoofer.isSpoofing,
-                recenterToken: mapRecenterToken,
-                onTapCoordinate: { coord in
-                    handleManualCoordinatePick(coord)
+        ZStack(alignment: .bottom) {
+            DoomTheme.obsidian.ignoresSafeArea()
+
+            // Active Tab Content
+            Group {
+                switch activeTab {
+                case .map:
+                    mapTabContent
+                case .favorites:
+                    FavoritesTabView(
+                        currentCoordinate: targetCoordinate,
+                        currentPlaceLabel: selectedPlaceLabel,
+                        currentCountryCode: selectedCountry.id,
+                        onSelect: { favorite in
+                            selectFavorite(favorite)
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                                activeTab = .map
+                            }
+                        }
+                    )
+                    .padding(.bottom, 82)
+                case .vpn:
+                    WireGuardConfigView(initialCountry: selectedCountry, isEmbeddedInTab: true)
+                        .padding(.bottom, 82)
+                case .settings:
+                    SettingsView(
+                        selectedCountry: $selectedCountry,
+                        isEmbeddedInTab: true,
+                        onOpenWireGuard: {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                                activeTab = .vpn
+                            }
+                        }
+                    )
+                    .padding(.bottom, 82)
                 }
-            )
-            .ignoresSafeArea()
-
-            // Subtle vignette at top & bottom for floating glass readability
-            VStack(spacing: 0) {
-                LinearGradient(
-                    colors: [DoomTheme.obsidian.opacity(0.75), Color.clear],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 150)
-
-                Spacer()
-
-                LinearGradient(
-                    colors: [Color.clear, DoomTheme.obsidian.opacity(0.85)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 180)
             }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // 2. Floating Chrome Overlay
-            VStack(spacing: 10) {
-                topSearchBar
-                topStatusPill
-
-                if showSearchDropdown && !searchResults.isEmpty {
-                    searchResultsOverlay
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-
-                Spacer()
-
-                HStack {
-                    Spacer()
-                    floatingMapActions
-                }
-                .padding(.bottom, 4)
-
-                bottomControlCard
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
+            // Persistent Sleek Floating Bottom Tab Bar
+            bottomTabDock
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
         }
         .background(DoomTheme.obsidian)
         .onAppear {
             restoreLastCountry()
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView(
-                selectedCountry: $selectedCountry,
-                onOpenWireGuard: {
-                    showSettings = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        showWireGuardManager = true
-                    }
-                }
-            )
-        }
-        .sheet(isPresented: $showWireGuardManager) {
-            WireGuardConfigView(initialCountry: selectedCountry)
-        }
-        .sheet(isPresented: $showFavoritesSheet) {
-            FavoritesSheetView(
-                onSelect: { favorite in
-                    selectFavorite(favorite)
-                    showFavoritesSheet = false
-                }
-            )
         }
         .fileImporter(
             isPresented: $showPairingImporter,
@@ -168,6 +158,188 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - Tab 1: Full-Screen Map & Control Deck
+
+    private var mapTabContent: some View {
+        ZStack {
+            // 1. Full-screen dark interactive MapKit canvas
+            InteractiveDarkMapView(
+                selectedCoordinate: $targetCoordinate,
+                isSpoofingActive: locationSpoofer.isSpoofing,
+                recenterToken: mapRecenterToken,
+                onTapCoordinate: { coord in
+                    handleManualCoordinatePick(coord)
+                }
+            )
+            .ignoresSafeArea()
+
+            // Subtle vignette top & bottom for glass contrast
+            VStack(spacing: 0) {
+                LinearGradient(
+                    colors: [DoomTheme.obsidian.opacity(0.75), Color.clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 150)
+
+                Spacer()
+
+                LinearGradient(
+                    colors: [Color.clear, DoomTheme.obsidian.opacity(0.90)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 240)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            // 2. Floating Map Controls
+            VStack(spacing: 8) {
+                topSearchBar
+                topStatusPill
+                liveTelemetryCountersBar
+
+                if showSearchDropdown && !searchResults.isEmpty {
+                    searchResultsOverlay
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                Spacer()
+
+                HStack {
+                    Spacer()
+                    floatingMapActions
+                }
+
+                bottomControlCard
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
+            .padding(.bottom, 82)
+        }
+    }
+
+    // MARK: - Live Telemetry Counters ("عدادات")
+
+    private var liveTelemetryCountersBar: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            HStack(spacing: 8) {
+                counterChip(
+                    icon: "timer",
+                    title: l10n.tr("counter.session"),
+                    value: sessionDurationString(now: context.date),
+                    accent: isSessionActive ? DoomTheme.lime : DoomTheme.textSecondary
+                )
+
+                counterChip(
+                    icon: "location.north.line.fill",
+                    title: l10n.tr("counter.jumps"),
+                    value: "\(locationSpoofer.totalSpoofCount)",
+                    accent: DoomTheme.cyan
+                )
+
+                counterChip(
+                    icon: "shield.checkered",
+                    title: l10n.tr("counter.vpn_slots"),
+                    value: "\(favoritesStore.configuredCountryCount)/\(CountryPreset.presets.count)",
+                    accent: favoritesStore.configuredCountryCount > 0 ? DoomTheme.lime : DoomTheme.textSecondary
+                )
+
+                counterChip(
+                    icon: "star.fill",
+                    title: l10n.tr("counter.saved"),
+                    value: "\(favoritesStore.favorites.count)",
+                    accent: DoomTheme.amber
+                )
+            }
+        }
+    }
+
+    private func counterChip(icon: String, title: String, value: String, accent: Color) -> some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(accent)
+                Text(value)
+                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(DoomTheme.textPrimary)
+                    .lineLimit(1)
+            }
+            Text(title)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(DoomTheme.textSecondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
+        .doomGlassCard(cornerRadius: 12)
+    }
+
+    private func sessionDurationString(now: Date) -> String {
+        guard let start = locationSpoofer.spoofStartedAt, locationSpoofer.isSpoofing else {
+            return "00:00"
+        }
+        let elapsed = max(0, Int(now.timeIntervalSince(start)))
+        let hours = elapsed / 3600
+        let mins = (elapsed % 3600) / 60
+        let secs = elapsed % 60
+        if hours > 0 {
+            return String(format: "%02d:%02d:%02d", hours, mins, secs)
+        }
+        return String(format: "%02d:%02d", mins, secs)
+    }
+
+    // MARK: - Floating Bottom 4-Tab Dock
+
+    private var bottomTabDock: some View {
+        HStack(spacing: 6) {
+            ForEach(DoomTab.allCases) { tab in
+                let isSelected = activeTab == tab
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        activeTab = tab
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 17, weight: isSelected ? .bold : .semibold))
+                                .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.textSecondary)
+
+                            if tab == .settings && !locationSpoofer.hasPairingFile {
+                                Circle()
+                                    .fill(DoomTheme.amber)
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 4, y: -2)
+                            }
+                        }
+
+                        Text(l10n.tr(tab.titleKey))
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(DoomTheme.lime)
+                                .shadow(color: DoomTheme.lime.opacity(0.45), radius: 10, x: 0, y: 3)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .doomGlassCard(cornerRadius: 22, borderColor: Color.white.opacity(0.14))
+    }
+
     // MARK: - Top Floating Search Bar
 
     private var topSearchBar: some View {
@@ -178,7 +350,7 @@ struct ContentView: View {
                     .foregroundStyle(DoomTheme.lime)
 
                 TextField(l10n.tr("search.placeholder"), text: $searchText)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 14.5, weight: .medium))
                     .foregroundStyle(DoomTheme.textPrimary)
                     .focused($isSearchFocused)
                     .submitLabel(.search)
@@ -208,64 +380,51 @@ struct ContentView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.vertical, 11)
             .doomGlassCard(cornerRadius: 16)
 
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                showSettings = true
+                showPairingImporter = true
             } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(DoomTheme.textPrimary)
-                    .frame(width: 46, height: 46)
+                Image(systemName: locationSpoofer.hasPairingFile ? "key.fill" : "doc.badge.plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber)
+                    .frame(width: 44, height: 44)
                     .doomGlassCard(cornerRadius: 16)
             }
-            .accessibilityLabel(l10n.tr("action.settings"))
+            .accessibilityLabel(l10n.tr("action.import_pairing"))
         }
     }
 
     // MARK: - Top Live Status Pill
 
     private var topStatusPill: some View {
-        HStack(spacing: 12) {
-            // VPN Segment
+        HStack(spacing: 10) {
             statusSegment(
-                icon: "shield.lefthalf.filled",
-                label: l10n.tr("status.vpn"),
                 value: vpnStatusLabel,
                 dotColor: vpnStatusColor
             )
-
             dividerDot
-
-            // GPS Segment
             statusSegment(
-                icon: "location.fill",
-                label: l10n.tr("status.gps"),
                 value: locationSpoofer.isSpoofing ? l10n.tr("status.gps_active") : l10n.tr("status.gps_real"),
                 dotColor: locationSpoofer.isSpoofing ? DoomTheme.lime : DoomTheme.textSecondary
             )
-
             dividerDot
-
-            // Pairing Segment
             statusSegment(
-                icon: "key.fill",
-                label: l10n.tr("status.pairing"),
                 value: locationSpoofer.hasPairingFile ? l10n.tr("common.loaded") : l10n.tr("common.missing"),
                 dotColor: locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber
             )
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .doomGlassCard(
             cornerRadius: 999,
             borderColor: isSessionActive ? DoomTheme.borderActive : DoomTheme.borderSubtle
         )
     }
 
-    private func statusSegment(icon: String, label: String, value: String, dotColor: Color) -> some View {
+    private func statusSegment(value: String, dotColor: Color) -> some View {
         HStack(spacing: 5) {
             Circle()
                 .fill(dotColor)
@@ -283,7 +442,7 @@ struct ContentView: View {
     private var dividerDot: some View {
         Rectangle()
             .fill(Color.white.opacity(0.12))
-            .frame(width: 1, height: 14)
+            .frame(width: 1, height: 13)
     }
 
     private var vpnStatusLabel: String {
@@ -349,7 +508,7 @@ struct ContentView: View {
                                 .foregroundStyle(DoomTheme.textSecondary)
                         }
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 11)
+                        .padding(.vertical, 10)
                     }
 
                     if idx < min(searchResults.count, 6) - 1 {
@@ -358,24 +517,24 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(maxHeight: 240)
+        .frame(maxHeight: 220)
         .doomGlassCard(cornerRadius: 18)
     }
 
     // MARK: - Floating Right Map Actions
 
     private var floatingMapActions: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 newFavoriteName = selectedPlaceLabel
                 showSaveFavoriteAlert = true
             } label: {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(DoomTheme.amber)
-                    .frame(width: 44, height: 44)
-                    .doomGlassCard(cornerRadius: 14)
+                    .frame(width: 42, height: 42)
+                    .doomGlassCard(cornerRadius: 13)
             }
             .accessibilityLabel(l10n.tr("action.save_favorite"))
 
@@ -384,10 +543,10 @@ struct ContentView: View {
                 mapRecenterToken = UUID()
             } label: {
                 Image(systemName: "scope")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(DoomTheme.lime)
-                    .frame(width: 44, height: 44)
-                    .doomGlassCard(cornerRadius: 14)
+                    .frame(width: 42, height: 42)
+                    .doomGlassCard(cornerRadius: 13)
             }
             .accessibilityLabel(l10n.tr("action.recenter"))
         }
@@ -396,24 +555,21 @@ struct ContentView: View {
     // MARK: - Bottom Draggable Control Card
 
     private var bottomControlCard: some View {
-        VStack(spacing: 14) {
-            // Drag Handle & Header
-            VStack(spacing: 10) {
+        VStack(spacing: 12) {
+            VStack(spacing: 8) {
                 Capsule()
                     .fill(Color.white.opacity(0.25))
-                    .frame(width: 42, height: 4.5)
+                    .frame(width: 40, height: 4)
                     .padding(.top, 2)
 
                 HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(selectedPlaceLabel)
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(DoomTheme.textPrimary)
-                                .lineLimit(1)
-                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(selectedPlaceLabel)
+                            .font(.system(size: 15.5, weight: .bold))
+                            .foregroundStyle(DoomTheme.textPrimary)
+                            .lineLimit(1)
                         Text(formattedCoordinates(targetCoordinate))
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(DoomTheme.lime)
                     }
 
@@ -445,28 +601,20 @@ struct ContentView: View {
             }
 
             if isCardExpanded {
-                // Horizontal Quick-Select Country Cards
                 countryCarousel
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
-            // Primary Glowing Toggle Button
             primaryToggleButton
-
-            if isCardExpanded {
-                // Quick Action Buttons Row
-                quickActionBar
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .doomGlassCard(
-            cornerRadius: 28,
+            cornerRadius: 24,
             borderColor: isSessionActive ? DoomTheme.borderActive : DoomTheme.borderSubtle,
             lineWidth: isSessionActive ? 1.4 : 1
         )
-        .offset(y: max(-18, min(40, dragTranslation * 0.25)))
+        .offset(y: max(-16, min(36, dragTranslation * 0.25)))
         .gesture(
             DragGesture(minimumDistance: 12)
                 .updating($dragTranslation) { value, state, _ in
@@ -474,9 +622,9 @@ struct ContentView: View {
                 }
                 .onEnded { value in
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                        if value.translation.height > 45 {
+                        if value.translation.height > 40 {
                             isCardExpanded = false
-                        } else if value.translation.height < -35 {
+                        } else if value.translation.height < -30 {
                             isCardExpanded = true
                         }
                     }
@@ -496,7 +644,7 @@ struct ContentView: View {
 
     private var countryCarousel: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            HStack(spacing: 9) {
                 ForEach(CountryPreset.presets) { country in
                     let isSelected = country.id == selectedCountry.id
                     let hasWG = favoritesStore.hasConfig(for: country.id)
@@ -505,10 +653,10 @@ struct ContentView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         selectCountry(country)
                     } label: {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 6) {
                                 Text(country.flag)
-                                    .font(.system(size: 20))
+                                    .font(.system(size: 19))
                                 Spacer()
                                 Circle()
                                     .fill(hasWG ? DoomTheme.lime : Color.white.opacity(0.18))
@@ -517,22 +665,22 @@ struct ContentView: View {
                             }
 
                             Text(country.city(isArabic: l10n.isArabic))
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(DoomTheme.textPrimary)
                                 .lineLimit(1)
 
                             Text(hasWG ? l10n.tr("countries.wg_ready") : l10n.tr("countries.gps_only"))
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(hasWG ? DoomTheme.lime : DoomTheme.textSecondary)
                         }
-                        .padding(11)
-                        .frame(width: 104, alignment: .leading)
+                        .padding(10)
+                        .frame(width: 98, alignment: .leading)
                         .background {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
                                 .fill(isSelected ? DoomTheme.lime.opacity(0.14) : DoomTheme.elevatedSlate.opacity(0.75))
                         }
                         .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
                                 .strokeBorder(
                                     isSelected ? DoomTheme.lime : Color.white.opacity(0.08),
                                     lineWidth: isSelected ? 1.5 : 1
@@ -542,7 +690,7 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 1)
         }
     }
 
@@ -559,24 +707,24 @@ struct ContentView: View {
                         .tint(isSessionActive ? .white : DoomTheme.obsidian)
                 } else {
                     Image(systemName: isSessionActive ? "stop.circle.fill" : "bolt.fill")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                 }
 
                 Text(primaryButtonTitle)
-                    .font(.system(size: 16, weight: .heavy))
+                    .font(.system(size: 15.5, weight: .heavy))
             }
             .foregroundStyle(isSessionActive ? Color.white : DoomTheme.obsidian)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
+            .frame(height: 50)
             .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(isSessionActive ? DoomTheme.stopButtonGradient : DoomTheme.limeButtonGradient)
             }
             .shadow(
                 color: (isSessionActive ? DoomTheme.coral : DoomTheme.lime).opacity(0.42),
-                radius: 16,
+                radius: 14,
                 x: 0,
-                y: 6
+                y: 5
             )
         }
         .disabled(isPrimaryBusy)
@@ -596,67 +744,6 @@ struct ContentView: View {
         case .gpsOnly: return l10n.tr("action.start_gps")
         case .vpnOnly: return l10n.tr("action.start_vpn")
         }
-    }
-
-    // MARK: - Quick Actions Row
-
-    private var quickActionBar: some View {
-        HStack(spacing: 10) {
-            quickActionTile(
-                icon: locationSpoofer.hasPairingFile ? "checkmark.seal.fill" : "doc.badge.plus",
-                title: l10n.tr("action.import_pairing"),
-                accent: locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber
-            ) {
-                showPairingImporter = true
-            }
-
-            quickActionTile(
-                icon: "network.badge.shield.half.filled",
-                title: l10n.tr("action.manage_vpn"),
-                accent: favoritesStore.hasConfig(for: selectedCountry.id) ? DoomTheme.lime : DoomTheme.cyan
-            ) {
-                showWireGuardManager = true
-            }
-
-            quickActionTile(
-                icon: "star.circle.fill",
-                title: l10n.tr("action.favorites"),
-                accent: DoomTheme.amber
-            ) {
-                showFavoritesSheet = true
-            }
-        }
-    }
-
-    private func quickActionTile(
-        icon: String,
-        title: String,
-        accent: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            action()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(accent)
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DoomTheme.textPrimary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
-            .padding(.horizontal, 8)
-            .background(DoomTheme.elevatedSlate.opacity(0.85), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Actions & Business Logic
@@ -695,7 +782,6 @@ struct ContentView: View {
         isSearchFocused = false
         showSearchDropdown = false
 
-        // Reverse geocode asynchronously for a human-friendly place name
         let location = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
         CLGeocoder().reverseGeocodeLocation(location) { placemarks, _ in
             guard let place = placemarks?.first else { return }
@@ -719,7 +805,6 @@ struct ContentView: View {
         defer { isPrimaryBusy = false }
 
         if isSessionActive {
-            // Stop & Restore everything active
             if vpnManager.isActiveOrConnecting {
                 vpnManager.disconnect()
             }
@@ -733,16 +818,12 @@ struct ContentView: View {
             return
         }
 
-        // Starting session based on mode
         switch settings.operationMode {
         case .gpsOnly:
             await startGPSOnly()
-
         case .vpnOnly:
             await startVPNOnly()
-
         case .combined:
-            // Start GPS first (or over excluded local route) and then WireGuard VPN
             guard locationSpoofer.hasPairingFile else {
                 alertMessage = l10n.tr("error.no_pairing")
                 return
@@ -751,7 +832,6 @@ struct ContentView: View {
                 alertMessage = l10n.tr("error.no_wg_config", selectedCountry.name(isArabic: l10n.isArabic))
                 return
             }
-
             do {
                 try await locationSpoofer.setLocation(
                     lat: targetCoordinate.latitude,
@@ -816,8 +896,6 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - MKLocalSearch
-
     private func performSearch() {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
@@ -861,84 +939,182 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Favorites Sheet
+// MARK: - Tab 2: Dedicated Favorites Tab (with Manual Coordinates Entry)
 
-private struct FavoritesSheetView: View {
-    @Environment(\.dismiss) private var dismiss
+private struct FavoritesTabView: View {
     @EnvironmentObject private var l10n: LocalizationController
     @EnvironmentObject private var favoritesStore: FavoritesStore
 
+    let currentCoordinate: CLLocationCoordinate2D
+    let currentPlaceLabel: String
+    let currentCountryCode: String
     let onSelect: (FavoriteLocation) -> Void
+
+    @State private var showAddManualSheet = false
+    @State private var manualName = ""
+    @State private var manualLat = ""
+    @State private var manualLon = ""
 
     var body: some View {
         NavigationStack {
             ZStack {
                 DoomTheme.obsidian.ignoresSafeArea()
 
-                if favoritesStore.favorites.isEmpty {
-                    VStack(spacing: 14) {
-                        Image(systemName: "star.slash.fill")
-                            .font(.system(size: 44))
-                            .foregroundStyle(DoomTheme.lime.opacity(0.7))
+                VStack(spacing: 14) {
+                    // Quick Save Current Map Pin Banner
+                    Button {
+                        favoritesStore.addFavorite(
+                            name: currentPlaceLabel,
+                            subtitle: String(format: "%.5f°, %.5f°", currentCoordinate.latitude, currentCoordinate.longitude),
+                            coordinate: currentCoordinate,
+                            countryCode: currentCountryCode
+                        )
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(DoomTheme.obsidian)
+                                .frame(width: 38, height: 38)
+                                .background(DoomTheme.lime, in: RoundedRectangle(cornerRadius: 12))
 
-                        Text(l10n.tr("favorites.empty_title"))
-                            .font(.title3.bold())
-                            .foregroundStyle(DoomTheme.textPrimary)
-
-                        Text(l10n.tr("favorites.empty_subtitle"))
-                            .font(.subheadline)
-                            .foregroundStyle(DoomTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                    }
-                } else {
-                    List {
-                        ForEach(favoritesStore.favorites) { fav in
-                            Button {
-                                onSelect(fav)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "mappin.and.ellipse")
-                                        .font(.system(size: 18, weight: .semibold))
-                                        .foregroundStyle(DoomTheme.lime)
-                                        .frame(width: 36, height: 36)
-                                        .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(fav.name)
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundStyle(DoomTheme.textPrimary)
-
-                                        Text(String(format: "%.5f°, %.5f°", fav.latitude, fav.longitude))
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .foregroundStyle(DoomTheme.textSecondary)
-                                    }
-
-                                    Spacer()
-
-                                    Image(systemName: "chevron.forward")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(DoomTheme.textSecondary)
-                                }
-                                .padding(.vertical, 4)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(l10n.tr("action.save_favorite"))
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(DoomTheme.textPrimary)
+                                Text(currentPlaceLabel)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DoomTheme.textSecondary)
+                                    .lineLimit(1)
                             }
-                            .listRowBackground(DoomTheme.deepSlate)
+                            Spacer()
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(DoomTheme.lime)
                         }
-                        .onDelete(perform: favoritesStore.removeFavorites)
+                        .padding(14)
+                        .doomGlassCard(cornerRadius: 18, borderColor: DoomTheme.lime.opacity(0.35))
                     }
-                    .scrollContentBackground(.hidden)
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+
+                    if favoritesStore.favorites.isEmpty {
+                        Spacer()
+                        VStack(spacing: 14) {
+                            Image(systemName: "star.slash.fill")
+                                .font(.system(size: 46))
+                                .foregroundStyle(DoomTheme.lime.opacity(0.7))
+
+                            Text(l10n.tr("favorites.empty_title"))
+                                .font(.title3.bold())
+                                .foregroundStyle(DoomTheme.textPrimary)
+
+                            Text(l10n.tr("favorites.empty_subtitle"))
+                                .font(.subheadline)
+                                .foregroundStyle(DoomTheme.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 32)
+                        }
+                        Spacer()
+                    } else {
+                        List {
+                            ForEach(favoritesStore.favorites) { fav in
+                                Button {
+                                    onSelect(fav)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "mappin.circle.fill")
+                                            .font(.system(size: 20, weight: .semibold))
+                                            .foregroundStyle(DoomTheme.lime)
+                                            .frame(width: 38, height: 38)
+                                            .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(fav.name)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(DoomTheme.textPrimary)
+
+                                            Text(String(format: "%.5f°, %.5f°", fav.latitude, fav.longitude))
+                                                .font(.system(size: 12, design: .monospaced))
+                                                .foregroundStyle(DoomTheme.textSecondary)
+                                        }
+
+                                        Spacer()
+
+                                        Text(l10n.tr("favorites.jump_to"))
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(DoomTheme.obsidian)
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 5)
+                                            .background(DoomTheme.lime, in: Capsule())
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                                .listRowBackground(DoomTheme.deepSlate)
+                            }
+                            .onDelete(perform: favoritesStore.removeFavorites)
+                        }
+                        .scrollContentBackground(.hidden)
+                    }
                 }
             }
             .navigationTitle(l10n.tr("favorites.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(l10n.tr("common.done")) { dismiss() }
-                        .foregroundStyle(DoomTheme.lime)
+                    Button {
+                        manualName = ""
+                        manualLat = String(format: "%.5f", currentCoordinate.latitude)
+                        manualLon = String(format: "%.5f", currentCoordinate.longitude)
+                        showAddManualSheet = true
+                    } label: {
+                        Label(l10n.tr("favorites.add_manual"), systemImage: "plus")
+                            .foregroundStyle(DoomTheme.lime)
+                    }
                 }
             }
+            .sheet(isPresented: $showAddManualSheet) {
+                NavigationStack {
+                    Form {
+                        Section {
+                            TextField(l10n.tr("favorites.name_placeholder"), text: $manualName)
+                            TextField(l10n.tr("favorites.lat_placeholder"), text: $manualLat)
+                                .keyboardType(.numbersAndPunctuation)
+                            TextField(l10n.tr("favorites.lon_placeholder"), text: $manualLon)
+                                .keyboardType(.numbersAndPunctuation)
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                    .background(DoomTheme.obsidian)
+                    .navigationTitle(l10n.tr("favorites.add_manual"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button(l10n.tr("common.cancel")) { showAddManualSheet = false }
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(l10n.tr("common.save")) {
+                                if let lat = Double(manualLat.replacingOccurrences(of: ",", with: ".")),
+                                   let lon = Double(manualLon.replacingOccurrences(of: ",", with: ".")),
+                                   (-90...90).contains(lat), (-180...180).contains(lon) {
+                                    let label = manualName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    favoritesStore.addFavorite(
+                                        name: label.isEmpty ? String(format: "%.4f, %.4f", lat, lon) : label,
+                                        subtitle: String(format: "%.5f°, %.5f°", lat, lon),
+                                        coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+                                        countryCode: currentCountryCode
+                                    )
+                                    showAddManualSheet = false
+                                }
+                            }
+                            .foregroundStyle(DoomTheme.lime)
+                        }
+                    }
+                }
+                .preferredColorScheme(.dark)
+            }
         }
-        .preferredColorScheme(.dark)
     }
 }
 

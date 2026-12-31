@@ -2,8 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Settings sheet covering Operation Mode, Pairing File management,
-/// WireGuard country profiles, iOS single-VPN split-tunneling guidance, and Language/RTL.
+/// Settings view (supports both standalone sheet and embedded bottom tab).
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var l10n: LocalizationController
@@ -12,10 +11,11 @@ struct SettingsView: View {
     @EnvironmentObject private var locationSpoofer: LocationSpoofer
 
     @Binding var selectedCountry: CountryPreset
+    var isEmbeddedInTab: Bool = false
     let onOpenWireGuard: () -> Void
 
     @State private var showPairingImporter = false
-    @State private var errorMessage: String?
+    @State private var infoMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -23,7 +23,7 @@ struct SettingsView: View {
                 DoomTheme.obsidian.ignoresSafeArea()
 
                 ScrollView {
-                    VStack(spacing: 18) {
+                    VStack(spacing: 16) {
                         operationModeSection
                         pairingFileSection
                         wireGuardSection
@@ -36,9 +36,11 @@ struct SettingsView: View {
             .navigationTitle(l10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(l10n.tr("common.done")) { dismiss() }
-                        .foregroundStyle(DoomTheme.lime)
+                if !isEmbeddedInTab {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(l10n.tr("common.done")) { dismiss() }
+                            .foregroundStyle(DoomTheme.lime)
+                    }
                 }
             }
             .fileImporter(
@@ -48,13 +50,13 @@ struct SettingsView: View {
             ) { result in
                 handlePairingImport(result)
             }
-            .alert(l10n.tr("common.error"), isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
+            .alert(l10n.tr("app.name"), isPresented: Binding(
+                get: { infoMessage != nil },
+                set: { if !$0 { infoMessage = nil } }
             )) {
-                Button(l10n.tr("common.ok"), role: .cancel) { errorMessage = nil }
+                Button(l10n.tr("common.ok"), role: .cancel) { infoMessage = nil }
             } message: {
-                Text(errorMessage ?? "")
+                Text(infoMessage ?? "")
             }
         }
         .preferredColorScheme(.dark)
@@ -109,7 +111,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Section 2: Pairing File Manager
+    // MARK: - Section 2: Pairing File Manager + Auto-Scan
 
     private var pairingFileSection: some View {
         sectionContainer(title: l10n.tr("settings.section.pairing"), icon: "key.radiowaves.forward.fill") {
@@ -140,7 +142,7 @@ struct SettingsView: View {
                         showPairingImporter = true
                     } label: {
                         Label(l10n.tr("settings.pairing.replace"), systemImage: "folder.badge.plus")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
                             .foregroundStyle(DoomTheme.obsidian)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 11)
@@ -160,6 +162,43 @@ struct SettingsView: View {
                         .accessibilityLabel(l10n.tr("settings.pairing.delete"))
                     }
                 }
+
+                // Auto-scan Files app folder button
+                Button {
+                    let found = locationSpoofer.scanDocumentsFolderForPairingFile()
+                    infoMessage = found
+                        ? l10n.tr("settings.pairing.scan_found")
+                        : l10n.tr("settings.pairing.scan_none")
+                } label: {
+                    Label(l10n.tr("action.scan_files"), systemImage: "arrow.triangle.2.circlepath.doc.on.clipboard")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(DoomTheme.cyan)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(DoomTheme.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(DoomTheme.cyan.opacity(0.35), lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
+
+                // Friendly guide explaining how to get the iPhone pairing file
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "questionmark.circle.fill")
+                            .foregroundStyle(DoomTheme.cyan)
+                        Text(l10n.tr("settings.pairing.how_title"))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(DoomTheme.cyan)
+                    }
+                    Text(l10n.tr("settings.pairing.how_body"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(DoomTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(11)
+                .background(DoomTheme.elevatedSlate.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 Divider().background(Color.white.opacity(0.08))
 
@@ -327,10 +366,10 @@ struct SettingsView: View {
                 try locationSpoofer.importPairingFile(from: url)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {
-                errorMessage = error.localizedDescription
+                infoMessage = error.localizedDescription
             }
         case .failure(let error):
-            errorMessage = error.localizedDescription
+            infoMessage = error.localizedDescription
         }
     }
 }

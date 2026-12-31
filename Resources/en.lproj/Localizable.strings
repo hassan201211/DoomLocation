@@ -12,6 +12,20 @@
 "common.loaded" = "Loaded";
 "common.missing" = "Missing";
 "common.real" = "Real";
+"common.add" = "Add";
+
+/* Bottom Tabs */
+"tab.map" = "Map";
+"tab.favorites" = "Favorites";
+"tab.vpn" = "VPN";
+"tab.settings" = "Settings";
+
+/* Live Telemetry Counters */
+"counter.session" = "Session";
+"counter.jumps" = "Jumps";
+"counter.vpn_slots" = "WG Ready";
+"counter.saved" = "Saved";
+"counter.ip" = "IP";
 
 /* Search Bar */
 "search.placeholder" = "Search city, address, or country...";
@@ -33,12 +47,13 @@
 "action.start_vpn" = "Start WireGuard VPN";
 "action.stop_restore" = "Stop & Restore";
 "action.connecting" = "Connecting...";
-"action.import_pairing" = "Import Pairing";
+"action.import_pairing" = "Pairing File";
 "action.manage_vpn" = "WireGuard";
 "action.favorites" = "Favorites";
 "action.settings" = "Settings";
 "action.save_favorite" = "Save Pin";
 "action.recenter" = "Recenter";
+"action.scan_files" = "Scan Files Folder";
 
 /* Country Cards */
 "countries.quick_select" = "Quick Presets";
@@ -48,9 +63,13 @@
 /* Favorites */
 "favorites.title" = "Saved Locations";
 "favorites.empty_title" = "No Favorites Yet";
-"favorites.empty_subtitle" = "Tap any point on the map and press Save Pin to bookmark your favorite spots.";
+"favorites.empty_subtitle" = "Tap any point on the map and press Save Pin, or add custom latitude & longitude below.";
 "favorites.add_title" = "Save Location";
+"favorites.add_manual" = "Add Coordinates";
 "favorites.name_placeholder" = "Location label (e.g. London Office)";
+"favorites.lat_placeholder" = "Latitude (e.g. 51.5074)";
+"favorites.lon_placeholder" = "Longitude (e.g. -0.1278)";
+"favorites.jump_to" = "Set on Map";
 
 /* Settings */
 "settings.title" = "Settings";
@@ -65,6 +84,10 @@
 "settings.pairing.delete" = "Remove Pairing File";
 "settings.pairing.device_ip" = "Target Device IP (Lockdown)";
 "settings.pairing.device_ip_hint" = "Use 10.7.0.1 for local loopback VPN or your device Wi-Fi/tunnel IP (port 62078).";
+"settings.pairing.how_title" = "How to get your Pairing File";
+"settings.pairing.how_body" = "Each iPhone requires its own unique .mobiledevicepairing file (generated once via PC/Mac using JitterbugPair, SideStore, or idevicepair over USB). Import it here or drop it inside Files -> On My iPhone -> DoomGPS and tap Scan Files Folder.";
+"settings.pairing.scan_found" = "Pairing file detected and imported from DoomGPS folder!";
+"settings.pairing.scan_none" = "No .mobiledevicepairing or .plist file found in On My iPhone -> DoomGPS.";
 "settings.section.wireguard" = "WireGuard Country Profiles";
 "settings.wireguard.manage_all" = "Manage Country Configs";
 "settings.wireguard.configured_count" = "%d of %d countries configured";
@@ -72,14 +95,14 @@
 "settings.routing.exclude_local" = "Exclude Local RSD / DVT Routes";
 "settings.routing.exclude_local_desc" = "Excludes 127.0.0.0/8, 10.7.0.0/16, 169.254.0.0/16, and link-local IPv6 from WireGuard so local lockdown/RSD traffic stays reachable.";
 "settings.routing.guide_title" = "iOS Single Active VPN Constraint";
-"settings.routing.guide_body" = "iOS allows only one active NetworkExtension VPN tunnel at a time. In Combined Mode, DoomLocation injects local loopback/RSD route exclusions directly inside PacketTunnelProvider. If you rely on a separate loopback VPN app (like LocalDevVPN/StosVPN) to reach lockdownd, switch to GPS Only mode while locking coordinates, or connect over a trusted Wi-Fi pairing session with Exclude Local Routes enabled.";
+"settings.routing.guide_body" = "iOS allows only one active NetworkExtension VPN tunnel at a time. In Combined Mode, DoomGPS injects local loopback/RSD route exclusions directly inside PacketTunnelProvider. If you rely on a separate loopback VPN app (like LocalDevVPN/StosVPN) to reach lockdownd, switch to GPS Only mode while locking coordinates, or connect over a trusted Wi-Fi pairing session with Exclude Local Routes enabled.";
 "settings.section.language" = "App Language";
 "settings.language.system" = "System Default";
 "settings.language.en" = "English";
 "settings.language.ar" = "العربية (RTL)";
 
 /* WireGuard Config Manager */
-"wg.title" = "WireGuard Configs";
+"wg.title" = "WireGuard VPN";
 "wg.import_file" = "Import .conf File";
 "wg.paste_clipboard" = "Paste from Clipboard";
 "wg.clear_config" = "Remove Config";
@@ -90,6 +113,6 @@
 "wg.no_config" = "No WireGuard profile assigned";
 
 /* Errors & Alerts */
-"error.no_pairing" = "Please import a .mobiledevicepairing file first.";
-"error.no_wg_config" = "No WireGuard .conf profile is assigned for %@. Open WireGuard settings to import or paste one.";
+"error.no_pairing" = "Please import your iPhone's .mobiledevicepairing file first (Settings -> Pairing File).";
+"error.no_wg_config" = "No WireGuard .conf profile is assigned for %@. Open the VPN tab to import or paste one.";
 "error.invalid_ip" = "Invalid target device IP address.";

@@ -294,6 +294,8 @@ final class LocationSpoofer: ObservableObject {
     @Published private(set) var isSpoofing = false
     @Published private(set) var isBusy = false
     @Published private(set) var spoofedCoordinate: CLLocationCoordinate2D?
+    @Published private(set) var spoofStartedAt: Date?
+    @Published private(set) var totalSpoofCount: Int = 0
     @Published private(set) var lastError: String?
 
     @Published var targetDeviceIP: String {
@@ -308,7 +310,38 @@ final class LocationSpoofer: ObservableObject {
     init() {
         let savedIP = AppConstants.sharedDefaults.string(forKey: AppConstants.StorageKey.targetDeviceIP)
         self.targetDeviceIP = (savedIP?.isEmpty == false) ? savedIP! : AppConstants.defaultLockdownIP
+        self.totalSpoofCount = AppConstants.sharedDefaults.integer(forKey: "doom.stats.spoofCount.v1")
         refreshPairingFileState()
+        if !hasPairingFile {
+            _ = scanDocumentsFolderForPairingFile()
+        }
+    }
+
+    /// Scans the app's public Files folder (`On My iPhone / DoomGPS`) for any
+    /// `.mobiledevicepairing` or `.plist` pairing file and imports it automatically.
+    @discardableResult
+    func scanDocumentsFolderForPairingFile() -> Bool {
+        guard let docsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let files = try? fileManager.contentsOfDirectory(
+                at: docsURL,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+              ) else {
+            return false
+        }
+
+        let candidates = files.filter { url in
+            let ext = url.pathExtension.lowercased()
+            return ext == "mobiledevicepairing" || ext == "plist"
+        }
+
+        guard let match = candidates.first else { return false }
+        do {
+            try importPairingFile(from: match)
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: - Pairing File Storage
@@ -410,7 +443,12 @@ final class LocationSpoofer: ObservableObject {
                 deviceIP: ip
             )
             isSpoofing = true
+            if spoofStartedAt == nil {
+                spoofStartedAt = Date()
+            }
             spoofedCoordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+            totalSpoofCount += 1
+            AppConstants.sharedDefaults.set(totalSpoofCount, forKey: "doom.stats.spoofCount.v1")
         } catch {
             lastError = error.localizedDescription
             throw error
@@ -437,10 +475,12 @@ final class LocationSpoofer: ObservableObject {
             )
             isSpoofing = false
             spoofedCoordinate = nil
+            spoofStartedAt = nil
         } catch {
             lastError = error.localizedDescription
             isSpoofing = false
             spoofedCoordinate = nil
+            spoofStartedAt = nil
             throw error
         }
     }

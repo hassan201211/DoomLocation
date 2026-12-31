@@ -12,6 +12,47 @@ final class FavoritesStore: ObservableObject {
     init() {
         loadFavorites()
         loadWireGuardConfigs()
+        scanDocumentsForWireGuardConfigs()
+    }
+
+    /// Auto-imports `.conf` files dropped into `On My iPhone / DoomGPS` matching country codes (e.g. `GB.conf`, `US.conf`).
+    @discardableResult
+    func scanDocumentsForWireGuardConfigs() -> Int {
+        guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let files = try? FileManager.default.contentsOfDirectory(
+                at: docsURL,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+              ) else {
+            return 0
+        }
+
+        let aliases: [String: String] = [
+            "uk": "GB", "gb": "GB", "london": "GB",
+            "us": "US", "usa": "US", "ny": "US",
+            "ae": "AE", "uae": "AE", "dubai": "AE",
+            "de": "DE", "germany": "DE",
+            "jp": "JP", "japan": "JP",
+            "tr": "TR", "turkey": "TR",
+            "sa": "SA", "ksa": "SA",
+            "fr": "FR", "france": "FR",
+            "sg": "SG", "singapore": "SG",
+            "ca": "CA", "canada": "CA"
+        ]
+
+        var importedCount = 0
+        for file in files where file.pathExtension.lowercased() == "conf" {
+            let base = file.deletingPathExtension().lastPathComponent.lowercased()
+            let code = aliases[base] ?? CountryPreset.presets.first(where: { $0.id.lowercased() == base })?.id
+            guard let targetCode = code, !hasConfig(for: targetCode),
+                  let text = try? String(contentsOf: file, encoding: .utf8) else {
+                continue
+            }
+            if (try? saveConfig(text, for: targetCode)) != nil {
+                importedCount += 1
+            }
+        }
+        return importedCount
     }
 
     // MARK: - Favorites

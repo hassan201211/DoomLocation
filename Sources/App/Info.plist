@@ -35,17 +35,17 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<key>UIFileSharingEnabled</key>
-	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>DoomLocation needs local network access to communicate with your iOS device over lockdownd / RSD for GPS location simulation.</string>
+	<string>DoomGPS needs local network access to communicate with your iOS device over lockdownd / RSD for GPS location simulation.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>DoomLocation uses your location to center the map and compare your real vs. simulated coordinates.</string>
+	<string>DoomGPS uses your location to center the map and calculate distance to simulated coordinates.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
 	</dict>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

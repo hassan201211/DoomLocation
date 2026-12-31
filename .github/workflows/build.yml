@@ -164,6 +164,11 @@ jobs:
           ls -la Payload/DoomGPS.app
           ls -la Payload/DoomGPS.app/PlugIns || true
 
+          echo "=== Verify Main Info.plist (UILaunchScreen) ==="
+          plutil -p Payload/DoomGPS.app/Info.plist | grep -E "UILaunchScreen|CFBundleDisplayName|UIFileSharingEnabled"
+          echo "=== Verify Tunnel Info.plist (NSExtension) ==="
+          plutil -p Payload/DoomGPS.app/PlugIns/DoomTunnelExtension.appex/Info.plist | grep -E "NSExtensionPointIdentifier|NSExtensionPrincipalClass"
+
           zip -r -y dist/DoomGPS-Full-VPN-unsigned.ipa Payload
 
           # 2) Lite IPA (GPS-Only, no Network Extension — installs with ANY free/basic cert)

@@ -9,13 +9,16 @@ struct WireGuardConfigView: View {
     @EnvironmentObject private var favoritesStore: FavoritesStore
 
     @State private var selectedCountry: CountryPreset
+    var isEmbeddedInTab: Bool = false
+
     @State private var editorText: String = ""
     @State private var showFileImporter = false
     @State private var errorMessage: String?
     @State private var savedBannerVisible = false
 
-    init(initialCountry: CountryPreset = CountryPreset.presets[0]) {
+    init(initialCountry: CountryPreset = CountryPreset.presets[0], isEmbeddedInTab: Bool = false) {
         _selectedCountry = State(initialValue: initialCountry)
+        self.isEmbeddedInTab = isEmbeddedInTab
     }
 
     private var validationResult: Result<ParsedWireGuardConfig, Error>? {
@@ -35,13 +38,9 @@ struct WireGuardConfigView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        // Country Selector Strip
                         countryPickerStrip
-
-                        // Selected Country Summary Header
                         selectedCountryCard
 
-                        // Quick Import / Paste Buttons
                         HStack(spacing: 10) {
                             Button {
                                 showFileImporter = true
@@ -73,10 +72,8 @@ struct WireGuardConfigView: View {
                             }
                         }
 
-                        // Live Validation Status Pill
                         validationStatusView
 
-                        // Monospace Config TextEditor
                         ZStack(alignment: .topLeading) {
                             if editorText.isEmpty {
                                 Text(l10n.tr("wg.placeholder"))
@@ -92,7 +89,7 @@ struct WireGuardConfigView: View {
                                 .scrollContentBackground(.hidden)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
-                                .frame(minHeight: 240)
+                                .frame(minHeight: 220)
                                 .padding(10)
                         }
                         .background(DoomTheme.deepSlate, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -101,7 +98,6 @@ struct WireGuardConfigView: View {
                                 .strokeBorder(editorBorderColor, lineWidth: 1.2)
                         }
 
-                        // Save & Clear Buttons
                         HStack(spacing: 12) {
                             if favoritesStore.hasConfig(for: selectedCountry.id) {
                                 Button(role: .destructive) {
@@ -140,12 +136,15 @@ struct WireGuardConfigView: View {
             .navigationTitle(l10n.tr("wg.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(l10n.tr("common.done")) { dismiss() }
-                        .foregroundStyle(DoomTheme.lime)
+                if !isEmbeddedInTab {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(l10n.tr("common.done")) { dismiss() }
+                            .foregroundStyle(DoomTheme.lime)
+                    }
                 }
             }
             .onAppear {
+                _ = favoritesStore.scanDocumentsForWireGuardConfigs()
                 loadEditor(for: selectedCountry)
             }
             .fileImporter(
@@ -166,8 +165,6 @@ struct WireGuardConfigView: View {
         }
         .preferredColorScheme(.dark)
     }
-
-    // MARK: - Subviews
 
     private var countryPickerStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -277,8 +274,6 @@ struct WireGuardConfigView: View {
         case .failure: return DoomTheme.coral.opacity(0.7)
         }
     }
-
-    // MARK: - Helpers
 
     private func loadEditor(for country: CountryPreset) {
         editorText = favoritesStore.config(for: country.id) ?? ""
