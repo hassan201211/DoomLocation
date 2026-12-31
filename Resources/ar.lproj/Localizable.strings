@@ -125,8 +125,10 @@
 "settings.store.subtitle" = "المزيد من التطبيقات والأدوات • @doom_plass";
 "settings.section.pairing" = "اقتران الجهاز والنفق الجذري";
 "settings.pairing.ready" = "جاهز لتزييف الموقع";
-"settings.pairing.missing" = "بانتظار ملف الاقتران";
-"settings.pairing.open_wizard" = "شاشة التجهيز وإعادة الاقتران";
+"settings.pairing.missing" = "بانتظار اقتران الجهاز";
+"settings.pairing.tap_to_pair" = "اضغط إعادة اقتران الجهاز بالأسفل للربط بالرمز";
+"settings.pairing.open_wizard" = "إعادة اقتران الجهاز (Remote Pairing)";
+"settings.tunnel.toggle_title" = "نفق الاتصال الداخلي (VPN)";
 "settings.pairing.replace" = "استيراد / استبدال ملف الاقتران";
 "settings.pairing.delete" = "حذف ملف الاقتران";
 "settings.pairing.device_ip" = "عنوان IP الجهاز (Lockdown)";
@@ -149,6 +151,7 @@
 "settings.accuracy.subtitle" = "القيم بين 5م إلى 25م تحاكي استقبال الأقمار الطبيعي بالخارج.";
 
 "settings.section.motion" = "محاكاة الحركة والتنقل";
+"settings.motion.default_speed" = "السرعة الافتراضية";
 "settings.motion.accel" = "منحنيات تسارع وتباطؤ طبيعية";
 "settings.motion.stops" = "محاكاة التوقف عند الإشارات الضوئية";
 

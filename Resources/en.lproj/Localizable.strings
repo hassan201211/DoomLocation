@@ -125,8 +125,10 @@
 "settings.store.subtitle" = "More iOS Apps & Tools • Telegram @doom_plass";
 "settings.section.pairing" = "Device Pairing & Tunnel";
 "settings.pairing.ready" = "Ready to Spoof Location";
-"settings.pairing.missing" = "Pairing File Required";
-"settings.pairing.open_wizard" = "Run Setup / Re-pair Device";
+"settings.pairing.missing" = "Pairing Required";
+"settings.pairing.tap_to_pair" = "Tap Remote Pairing below to pair in seconds";
+"settings.pairing.open_wizard" = "Pair Device (6-Digit Code)";
+"settings.tunnel.toggle_title" = "WireGuard VPN Tunnel";
 "settings.pairing.replace" = "Import / Replace Pairing File";
 "settings.pairing.delete" = "Remove Pairing File";
 "settings.pairing.device_ip" = "Lockdown Device IP";
@@ -149,6 +151,7 @@
 "settings.accuracy.subtitle" = "Lower values give pinpoint lock; 5m–25m mimics natural outdoor GPS.";
 
 "settings.section.motion" = "Movement Simulation";
+"settings.motion.default_speed" = "Default Speed";
 "settings.motion.accel" = "Natural Acceleration & Braking";
 "settings.motion.stops" = "Simulate Traffic Light Stops";
 

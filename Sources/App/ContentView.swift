@@ -4,13 +4,12 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// MARK: - Root Tabs
+// MARK: - Clean 3-Tab Root Navigation (Exact Locanger Layout)
 
 enum DoomTab: Int, CaseIterable, Identifiable {
     case map = 0
     case favorites = 1
-    case vpn = 2
-    case settings = 3
+    case settings = 2
 
     var id: Int { rawValue }
 
@@ -18,7 +17,6 @@ enum DoomTab: Int, CaseIterable, Identifiable {
         switch self {
         case .map: return "map.fill"
         case .favorites: return "bookmark.fill"
-        case .vpn: return "shield.lefthalf.filled"
         case .settings: return "gearshape.fill"
         }
     }
@@ -27,13 +25,12 @@ enum DoomTab: Int, CaseIterable, Identifiable {
         switch self {
         case .map: return "tab.map"
         case .favorites: return "tab.favorites"
-        case .vpn: return "tab.vpn"
         case .settings: return "tab.settings"
         }
     }
 }
 
-// MARK: - Main Screen (Locanger PRO + iOS 26 Liquid Glass)
+// MARK: - Main Screen (Locanger PRO + Native iOS 26 Liquid Glass)
 
 struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -47,11 +44,12 @@ struct ContentView: View {
     @State private var selectedCountry: CountryPreset = CountryPreset.presets[0]
     @State private var targetCoordinate: CLLocationCoordinate2D = CountryPreset.presets[0].coordinate
     @State private var mapRecenterToken = UUID()
-    @State private var selectedPlaceLabel: String = "بر دبي، دبي، الإمارات..."
+    @State private var selectedPlaceLabel: String = "دبي، الإمارات"
 
-    // Overlays & Sheets
+    // Sheets & Overlays
     @State private var showSearchSheet = false
     @State private var showOnboardingSheet = false
+    @State private var showWireGuardSheet = false
     @State private var showJoystick = false
     @State private var showSaveFavoriteAlert = false
     @State private var newFavoriteName = ""
@@ -91,17 +89,12 @@ struct ContentView: View {
                         }
                     )
                     .padding(.bottom, 86)
-                case .vpn:
-                    WireGuardConfigView(initialCountry: selectedCountry, isEmbeddedInTab: true)
-                        .padding(.bottom, 86)
                 case .settings:
                     SettingsView(
                         selectedCountry: $selectedCountry,
                         isEmbeddedInTab: true,
                         onOpenWireGuard: {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                                activeTab = .vpn
-                            }
+                            showWireGuardSheet = true
                         },
                         onOpenOnboarding: {
                             showOnboardingSheet = true
@@ -112,7 +105,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Liquid Glass Bottom Navigation Capsule + Separate Circular Search Button
+            // Native iOS 26 Liquid Glass 3-Tab Capsule + Separate Circular Search Button
             bottomLiquidDock
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
@@ -138,6 +131,9 @@ struct ContentView: View {
             )
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showWireGuardSheet) {
+            WireGuardConfigView(initialCountry: selectedCountry, isEmbeddedInTab: false)
         }
         .fullScreenCover(isPresented: $showOnboardingSheet) {
             OnboardingView(
@@ -187,13 +183,11 @@ struct ContentView: View {
             .ignoresSafeArea()
 
             VStack(spacing: 12) {
-                // 1. Top Floating Liquid Glass Status Pill (Locanger exact style)
                 topLiquidStatusPill
                     .padding(.top, 6)
 
                 Spacer()
 
-                // 2. Floating Side Map Buttons + Optional On-Screen Joystick
                 HStack(alignment: .bottom) {
                     if showJoystick {
                         VirtualJoystickPad(
@@ -210,11 +204,10 @@ struct ContentView: View {
                     floatingCircularMapControls
                 }
 
-                // 3. Locanger-Style Liquid Glass Location Control Card
                 bottomLocationCard
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 86)
+            .padding(.bottom, 88)
         }
     }
 
@@ -222,7 +215,6 @@ struct ContentView: View {
 
     private var topLiquidStatusPill: some View {
         HStack(spacing: 10) {
-            // Live Status Dot + Title
             HStack(spacing: 8) {
                 Circle()
                     .fill(locationSpoofer.isSpoofing ? DoomTheme.lime : DoomTheme.secondaryText(colorScheme))
@@ -235,31 +227,21 @@ struct ContentView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(DoomTheme.primaryText(colorScheme))
                     .lineLimit(1)
-
-                if vpnManager.isConnected {
-                    Text(vpnManager.activeCountryCode ?? "VPN")
-                        .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(DoomTheme.obsidian)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(DoomTheme.lime, in: Capsule())
-                }
             }
 
             Spacer()
 
-            // Pair / Connected Pill Button
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 showOnboardingSheet = true
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: locationSpoofer.hasPairingFile ? "antenna.radiowaves.left.and.right" : "dot.radiowaves.left.and.right")
+                    Image(systemName: locationSpoofer.hasPairingFile ? "bolt.fill" : "dot.radiowaves.left.and.right")
                         .font(.system(size: 12, weight: .bold))
-                    Text(locationSpoofer.hasPairingFile ? l10n.tr("status.paired_badge") : l10n.tr("status.pair_badge"))
-                        .font(.system(size: 13, weight: .bold))
+                    Text(locationSpoofer.hasPairingFile ? l10n.tr("common.loaded") : l10n.tr("status.pair_badge"))
+                        .font(.system(size: 13, weight: .heavy))
                 }
-                .foregroundStyle(locationSpoofer.hasPairingFile ? DoomTheme.limeDeep : Color(hex: 0xD97706))
+                .foregroundStyle(locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(
@@ -274,14 +256,11 @@ struct ContentView: View {
         .doomGlassCard(cornerRadius: 999)
     }
 
-    // MARK: - 3 Circular Glass Side Buttons (Joystick / Map Style / Recenter)
+    // MARK: - 3 Circular Glass Side Buttons
 
     private var floatingCircularMapControls: some View {
         VStack(spacing: 10) {
-            circularGlassButton(
-                icon: "dpad.fill",
-                isHighlighted: showJoystick
-            ) {
+            circularGlassButton(icon: "dpad.fill", isHighlighted: showJoystick) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
                     showJoystick.toggle()
@@ -291,10 +270,7 @@ struct ContentView: View {
                 }
             }
 
-            circularGlassButton(
-                icon: settings.mapStyle.icon,
-                isHighlighted: settings.mapStyle != .standard
-            ) {
+            circularGlassButton(icon: settings.mapStyle.icon, isHighlighted: settings.mapStyle != .standard) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 let styles = DoomMapStyle.allCases
                 if let idx = styles.firstIndex(of: settings.mapStyle) {
@@ -302,10 +278,7 @@ struct ContentView: View {
                 }
             }
 
-            circularGlassButton(
-                icon: "location.fill",
-                isHighlighted: false
-            ) {
+            circularGlassButton(icon: "location.fill", isHighlighted: false) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 mapRecenterToken = UUID()
             }
@@ -317,52 +290,26 @@ struct ContentView: View {
         isHighlighted: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        let rim = LinearGradient(
-            colors: colorScheme == .dark
-                ? [Color.white.opacity(0.38), Color.white.opacity(0.08), Color.white.opacity(0.2)]
-                : [Color.white.opacity(0.95), Color.white.opacity(0.4), Color.white.opacity(0.75)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        return Button(action: action) {
+        Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(isHighlighted ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
                 .frame(width: 46, height: 46)
-                .background {
-                    if isHighlighted {
-                        Circle().fill(DoomTheme.lime)
-                    } else {
-                        Circle()
-                            .fill(.ultraThinMaterial)
-                            .overlay {
-                                Circle().fill(
-                                    colorScheme == .dark
-                                        ? Color(hex: 0x0B1220).opacity(0.20)
-                                        : Color.white.opacity(0.35)
-                                )
-                            }
-                    }
-                }
-                .overlay {
-                    Circle().strokeBorder(rim, lineWidth: 1.15)
-                }
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.12), radius: 12, x: 0, y: 5)
+                .doomCircularGlass(isHighlighted: isHighlighted)
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Bottom Liquid Glass Location Card (Locanger Exact Layout)
+    // MARK: - Bottom Liquid Glass Location Control Card
 
     private var bottomLocationCard: some View {
         VStack(spacing: 14) {
-            // Header Row: Pin Icon + Place Name & Accuracy + Favorite Star
             HStack(spacing: 12) {
                 Image(systemName: "mappin.and.ellipse")
                     .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(DoomTheme.limeDeep)
+                    .foregroundStyle(DoomTheme.lime)
                     .frame(width: 42, height: 42)
-                    .background(DoomTheme.lime.opacity(0.20), in: Circle())
+                    .background(DoomTheme.lime.opacity(0.18), in: Circle())
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(selectedPlaceLabel)
@@ -392,7 +339,7 @@ struct ContentView: View {
                 .buttonStyle(.plain)
             }
 
-            // 5 Movement Mode Pills Row (Fixed / Walk / Bike / Car / Flight)
+            // 5 Movement Mode Pills Row
             HStack(spacing: 6) {
                 ForEach(MovementMode.allCases) { mode in
                     let isSelected = settings.movementMode == mode
@@ -420,7 +367,7 @@ struct ContentView: View {
                             } else {
                                 Capsule().fill(
                                     colorScheme == .dark
-                                        ? Color.white.opacity(0.08)
+                                        ? Color.white.opacity(0.10)
                                         : Color.black.opacity(0.06)
                                 )
                             }
@@ -430,7 +377,7 @@ struct ContentView: View {
                 }
             }
 
-            // Full-Width Vibrant Lime Primary Pill Button
+            // Primary Lime Pill CTA Button
             Button {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 Task { await handlePrimaryToggle() }
@@ -467,7 +414,7 @@ struct ContentView: View {
         .doomGlassCard(
             cornerRadius: 28,
             borderColor: isSessionActive ? DoomTheme.lime.opacity(0.65) : nil,
-            lineWidth: isSessionActive ? 1.4 : 1
+            lineWidth: isSessionActive ? 1.4 : 1.0
         )
     }
 
@@ -481,11 +428,10 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Bottom Liquid Glass Floating Tab Capsule + Circular Search Button
+    // MARK: - Native Liquid Glass 3-Tab Capsule + Separate Circular Search Button
 
     private var bottomLiquidDock: some View {
-        HStack(spacing: 10) {
-            // Main Capsule with 4 Tabs
+        HStack(spacing: 12) {
             HStack(spacing: 4) {
                 ForEach(DoomTab.allCases) { tab in
                     let isSelected = activeTab == tab
@@ -497,12 +443,12 @@ struct ContentView: View {
                     } label: {
                         VStack(spacing: 3) {
                             Image(systemName: tab.icon)
-                                .font(.system(size: 18, weight: .bold))
+                                .font(.system(size: 19, weight: .bold))
                                 .foregroundStyle(isSelected ? DoomTheme.lime : DoomTheme.primaryText(colorScheme))
 
                             Text(l10n.tr(tab.titleKey))
-                                .font(.system(size: 10.5, weight: .bold))
-                                .foregroundStyle(isSelected ? DoomTheme.lime : DoomTheme.secondaryText(colorScheme))
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(isSelected ? DoomTheme.lime : DoomTheme.primaryText(colorScheme).opacity(0.8))
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
@@ -512,8 +458,8 @@ struct ContentView: View {
                                 Capsule()
                                     .fill(
                                         colorScheme == .dark
-                                            ? Color.white.opacity(0.10)
-                                            : Color.black.opacity(0.07)
+                                            ? Color.white.opacity(0.14)
+                                            : Color.black.opacity(0.08)
                                     )
                             }
                         }
@@ -522,9 +468,8 @@ struct ContentView: View {
                 }
             }
             .padding(5)
-            .doomGlassCard(cornerRadius: 999)
+            .doomGlassCard(cornerRadius: 999, interactive: true)
 
-            // Separate Circular Liquid Glass Search Button (exact Locanger style!)
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 showSearchSheet = true
@@ -532,31 +477,8 @@ struct ContentView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(DoomTheme.primaryText(colorScheme))
-                    .frame(width: 58, height: 58)
-                    .background {
-                        Circle()
-                            .fill(.ultraThinMaterial)
-                            .overlay {
-                                Circle().fill(
-                                    colorScheme == .dark
-                                        ? Color(hex: 0x0B1220).opacity(0.22)
-                                        : Color.white.opacity(0.36)
-                                )
-                            }
-                    }
-                    .overlay {
-                        Circle().strokeBorder(
-                            LinearGradient(
-                                colors: colorScheme == .dark
-                                    ? [Color.white.opacity(0.38), Color.white.opacity(0.08), Color.white.opacity(0.20)]
-                                    : [Color.white.opacity(0.95), Color.white.opacity(0.40), Color.white.opacity(0.75)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.15
-                        )
-                    }
-                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12), radius: 16, x: 0, y: 8)
+                    .frame(width: 60, height: 60)
+                    .doomCircularGlass()
             }
             .buttonStyle(.plain)
         }
@@ -646,7 +568,7 @@ struct ContentView: View {
         switch settings.operationMode {
         case .gpsOnly:
             guard locationSpoofer.hasPairingFile else {
-                alertMessage = l10n.tr("error.no_pairing")
+                showOnboardingSheet = true
                 return
             }
             do { try await locationSpoofer.setLocation(lat: spoofLat, lon: spoofLon) }
@@ -668,7 +590,7 @@ struct ContentView: View {
 
         case .combined:
             guard locationSpoofer.hasPairingFile else {
-                alertMessage = l10n.tr("error.no_pairing")
+                showOnboardingSheet = true
                 return
             }
             guard let wgConfig = favoritesStore.config(for: selectedCountry.id) else {
@@ -707,25 +629,17 @@ private struct VirtualJoystickPad: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    Circle().fill(
-                        colorScheme == .dark ? Color(hex: 0x101722).opacity(0.68) : Color.white.opacity(0.7)
-                    )
-                }
-                .overlay {
-                    Circle().strokeBorder(DoomTheme.lime.opacity(0.55), lineWidth: 1.5)
-                }
+                .fill(Color.clear)
                 .frame(width: 108, height: 108)
+                .doomCircularGlass()
 
-            // Directional tick markers
             VStack {
                 Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold))
                 Spacer()
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(DoomTheme.secondaryText(colorScheme))
-            .frame(height: 86)
+            .frame(height: 84)
 
             HStack {
                 Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
@@ -733,7 +647,7 @@ private struct VirtualJoystickPad: View {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(DoomTheme.secondaryText(colorScheme))
-            .frame(width: 86)
+            .frame(width: 84)
 
             Circle()
                 .fill(DoomTheme.limeButtonGradient)
@@ -784,7 +698,7 @@ private struct VirtualJoystickPad: View {
     }
 }
 
-// MARK: - Search & Popular World Destinations Sheet (Locanger Video 2 Exact Style)
+// MARK: - Search & Popular World Destinations Sheet (Bottom-Docked Search Bar like Locanger)
 
 private struct SearchDestinationsSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -798,15 +712,57 @@ private struct SearchDestinationsSheet: View {
     @State private var isSearching = false
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
+        ZStack {
+            DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    // Search Input Bar
+            VStack(spacing: 0) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        Text(l10n.tr("search.popular_title"))
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                            .padding(.top, 14)
+                            .padding(.horizontal, 4)
+
+                        if !searchResults.isEmpty {
+                            ForEach(Array(searchResults.prefix(10).enumerated()), id: \.offset) { _, item in
+                                Button {
+                                    let name = item.name ?? formatPlacemark(item.placemark)
+                                    onSelectCoordinate(name, item.placemark.coordinate, item.placemark.isoCountryCode)
+                                } label: {
+                                    destinationRow(
+                                        icon: "mappin.circle.fill",
+                                        title: item.name ?? "",
+                                        subtitle: formatPlacemark(item.placemark)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        } else {
+                            ForEach(PopularLandmark.items) { lm in
+                                Button {
+                                    onSelectCoordinate(lm.title(isArabic: l10n.isArabic), lm.coordinate, lm.countryCode)
+                                } label: {
+                                    destinationRow(
+                                        icon: lm.icon,
+                                        title: lm.title(isArabic: l10n.isArabic),
+                                        subtitle: lm.subtitle(isArabic: l10n.isArabic)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                }
+
+                // Bottom-Docked Liquid Glass Search Pill + Circular Close Button
+                HStack(spacing: 10) {
                     HStack(spacing: 10) {
                         Image(systemName: isSearching ? "hourglass" : "magnifyingglass")
                             .foregroundStyle(DoomTheme.lime)
+
                         TextField(l10n.tr("search.placeholder"), text: $query)
                             .foregroundStyle(DoomTheme.primaryText(colorScheme))
                             .submitLabel(.search)
@@ -818,6 +774,7 @@ private struct SearchDestinationsSheet: View {
                                     runSearch()
                                 }
                             }
+
                         if !query.isEmpty {
                             Button {
                                 query = ""
@@ -828,62 +785,23 @@ private struct SearchDestinationsSheet: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(DoomTheme.elevatedBackground(colorScheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 10)
+                    .padding(.vertical, 13)
+                    .doomGlassCard(cornerRadius: 999)
 
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if !searchResults.isEmpty {
-                                ForEach(Array(searchResults.prefix(10).enumerated()), id: \.offset) { _, item in
-                                    Button {
-                                        let name = item.name ?? formatPlacemark(item.placemark)
-                                        onSelectCoordinate(name, item.placemark.coordinate, item.placemark.isoCountryCode)
-                                    } label: {
-                                        destinationRow(
-                                            icon: "mappin.circle.fill",
-                                            title: item.name ?? "",
-                                            subtitle: formatPlacemark(item.placemark)
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            } else {
-                                Text(l10n.tr("search.popular_title"))
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundStyle(DoomTheme.secondaryText(colorScheme))
-                                    .padding(.horizontal, 4)
-                                    .padding(.top, 4)
-
-                                ForEach(PopularLandmark.items) { lm in
-                                    Button {
-                                        onSelectCoordinate(lm.title(isArabic: l10n.isArabic), lm.coordinate, lm.countryCode)
-                                    } label: {
-                                        destinationRow(
-                                            icon: lm.icon,
-                                            title: lm.title(isArabic: l10n.isArabic),
-                                            subtitle: lm.subtitle(isArabic: l10n.isArabic)
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 24)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(DoomTheme.primaryText(colorScheme))
+                            .frame(width: 48, height: 48)
+                            .doomCircularGlass()
                     }
+                    .buttonStyle(.plain)
                 }
-            }
-            .navigationTitle(l10n.tr("search.popular_title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(l10n.tr("common.close")) { dismiss() }
-                        .foregroundStyle(DoomTheme.lime)
-                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
         }
     }
@@ -919,10 +837,6 @@ private struct SearchDestinationsSheet: View {
         }
         .padding(12)
         .background(DoomTheme.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.4), lineWidth: 1)
-        }
     }
 
     private func runSearch() {
@@ -944,7 +858,7 @@ private struct SearchDestinationsSheet: View {
     }
 }
 
-// MARK: - Tab 2: Favorites Tab (Locanger Exact Filter Chips + Teleport Cards)
+// MARK: - Tab 2: Favorites Tab (Locanger Exact Style)
 
 private struct FavoritesTabView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -974,7 +888,6 @@ private struct FavoritesTabView: View {
                 DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
 
                 VStack(spacing: 14) {
-                    // Category Filter Pills Row
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(FavoriteCategory.allCases) { cat in
@@ -1071,10 +984,6 @@ private struct FavoritesTabView: View {
                                     }
                                     .padding(14)
                                     .background(DoomTheme.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.4), lineWidth: 1)
-                                    }
                                     .contextMenu {
                                         Button(role: .destructive) {
                                             favoritesStore.removeFavorite(id: fav.id)
@@ -1156,7 +1065,7 @@ private struct FavoritesTabView: View {
     }
 }
 
-// MARK: - Adaptive Interactive MapKit Canvas (Supports Dark/Light & Map Styles)
+// MARK: - Adaptive Interactive MapKit Canvas
 
 struct InteractiveMapCanvas: UIViewRepresentable {
     @Binding var selectedCoordinate: CLLocationCoordinate2D
@@ -1230,8 +1139,7 @@ struct InteractiveMapCanvas: UIViewRepresentable {
 
         switch mapStyle {
         case .standard:
-            let cfg = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .default)
-            mapView.preferredConfiguration = cfg
+            mapView.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .default)
         case .satellite:
             mapView.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
         case .hybrid:
@@ -1267,7 +1175,6 @@ struct InteractiveMapCanvas: UIViewRepresentable {
     }
 }
 
-/// Custom glowing radar pin annotation (blue when previewing, neon lime when actively spoofing).
 final class PulsingPinAnnotationView: MKAnnotationView {
     private let pulseLayer = CAShapeLayer()
     private let coreView = UIView()

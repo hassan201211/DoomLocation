@@ -18,18 +18,18 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - Locanger-PRO + iOS 26 Liquid Glass Theme
+// MARK: - DoomGPS PRO + True iOS 26 Liquid Glass Theme
 
 enum DoomTheme {
-    // Primary Brand Colors
-    static let obsidian = Color(hex: 0x0A0E14)
-    static let deepSlate = Color(hex: 0x121822)
-    static let elevatedSlate = Color(hex: 0x1A2232)
+    // Core Surfaces
+    static let obsidian = Color(hex: 0x090C11)
+    static let deepSlate = Color(hex: 0x131720)
+    static let elevatedSlate = Color(hex: 0x1B212E)
 
-    // Vibrant Locanger Neon Lime Accent
+    // Locanger Neon Lime Accent
     static let lime = Color(hex: 0x9BE831)
     static let limeBright = Color(hex: 0xB8F552)
-    static let limeDeep = Color(hex: 0x6EB814)
+    static let limeDeep = Color(hex: 0x6BB812)
 
     // Semantic Accents
     static let coral = Color(hex: 0xFB5B47)
@@ -39,20 +39,20 @@ enum DoomTheme {
 
     static let textPrimary = Color(hex: 0xF8FAFC)
     static let textSecondary = Color(hex: 0x94A3B8)
-    static let borderSubtle = Color.white.opacity(0.14)
+    static let borderSubtle = Color.white.opacity(0.12)
     static let borderActive = lime.opacity(0.65)
 
-    // Adaptive Colors (work cleanly in both Dark and Light mode)
+    // Adaptive Colors (Dark + Light)
     static func pageBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? obsidian : Color(hex: 0xF4F6F9)
+        scheme == .dark ? Color(hex: 0x080B10) : Color(hex: 0xF2F4F8)
     }
 
     static func cardBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(hex: 0x141B26).opacity(0.86) : Color.white.opacity(0.88)
+        scheme == .dark ? Color(hex: 0x141922) : Color.white
     }
 
     static func elevatedBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(hex: 0x1C2536) : Color(hex: 0xE9EEF5)
+        scheme == .dark ? Color(hex: 0x1D2432) : Color(hex: 0xE8EDF4)
     }
 
     static func primaryText(_ scheme: ColorScheme) -> Color {
@@ -60,16 +60,16 @@ enum DoomTheme {
     }
 
     static func secondaryText(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(hex: 0x94A3B8) : Color(hex: 0x64748B)
+        scheme == .dark ? Color(hex: 0x8E9BB0) : Color(hex: 0x64748B)
     }
 
     static func glassBorder(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85)
+        scheme == .dark ? Color.white.opacity(0.22) : Color.white.opacity(0.90)
     }
 
     // Gradients
     static let limeButtonGradient = LinearGradient(
-        colors: [Color(hex: 0xA8F03A), Color(hex: 0x8EE022)],
+        colors: [Color(hex: 0xA8F03A), Color(hex: 0x8CE020)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
@@ -78,12 +78,6 @@ enum DoomTheme {
         colors: [Color(hex: 0xFF6B57), Color(hex: 0xE53935)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
-    )
-
-    static let onboardingCoralGradient = LinearGradient(
-        colors: [Color(hex: 0xFF644E), Color(hex: 0xE84C38)],
-        startPoint: .leading,
-        endPoint: .trailing
     )
 }
 
@@ -96,36 +90,56 @@ extension Color {
     }
 }
 
-/// Crystal-clear iOS 26 Liquid Glass floating surface modifier (adapts seamlessly to Dark & Light).
+/// True Apple iOS 26 Liquid Glass modifier using native `.glassEffect()` on iOS 26+
+/// and crystal-clear specular `.ultraThinMaterial` fallback on iOS 16–18.
 struct LiquidGlassModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     var cornerRadius: CGFloat = 24
     var borderColor: Color? = nil
-    var lineWidth: CGFloat = 1.15
+    var lineWidth: CGFloat = 1.0
+    var interactive: Bool = false
 
     func body(content: Content) -> some View {
-        let specularGradient = LinearGradient(
+        #if swift(>=6.2)
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(
+                    interactive ? .regular.interactive() : .regular,
+                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                )
+                .overlay {
+                    if let borderColor {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(borderColor, lineWidth: lineWidth)
+                    }
+                }
+        } else {
+            fallbackGlass(content)
+        }
+        #else
+        fallbackGlass(content)
+        #endif
+    }
+
+    private func fallbackGlass(_ content: Content) -> some View {
+        let rim = LinearGradient(
             colors: colorScheme == .dark
-                ? [Color.white.opacity(0.36), Color.white.opacity(0.07), Color.white.opacity(0.18)]
-                : [Color.white.opacity(0.95), Color.white.opacity(0.38), Color.white.opacity(0.75)],
+                ? [Color.white.opacity(0.38), Color.white.opacity(0.06), Color.white.opacity(0.20)]
+                : [Color.white.opacity(0.95), Color.white.opacity(0.35), Color.white.opacity(0.75)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
 
-        content
+        return content
             .background {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .fill(
-                                LinearGradient(
-                                    colors: colorScheme == .dark
-                                        ? [Color.white.opacity(0.09), Color(hex: 0x0B1220).opacity(0.24)]
-                                        : [Color.white.opacity(0.42), Color.white.opacity(0.18)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
+                                colorScheme == .dark
+                                    ? Color(hex: 0x0B1220).opacity(0.18)
+                                    : Color.white.opacity(0.28)
                             )
                     }
             }
@@ -135,15 +149,66 @@ struct LiquidGlassModifier: ViewModifier {
                         .strokeBorder(borderColor, lineWidth: lineWidth)
                 } else {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(specularGradient, lineWidth: lineWidth)
+                        .strokeBorder(rim, lineWidth: lineWidth)
                 }
             }
             .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12),
-                radius: 20,
+                color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.12),
+                radius: 18,
                 x: 0,
                 y: 8
             )
+    }
+}
+
+/// Circular iOS 26 Liquid Glass modifier for floating side buttons & Search button.
+struct CircularLiquidGlassModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    var isHighlighted: Bool = false
+
+    func body(content: Content) -> some View {
+        if isHighlighted {
+            content
+                .background(Circle().fill(DoomTheme.lime))
+                .shadow(color: DoomTheme.lime.opacity(0.45), radius: 10, x: 0, y: 4)
+        } else {
+            #if swift(>=6.2)
+            if #available(iOS 26.0, *) {
+                content
+                    .glassEffect(.regular.interactive(), in: Circle())
+            } else {
+                fallbackCircle(content)
+            }
+            #else
+            fallbackCircle(content)
+            #endif
+        }
+    }
+
+    private func fallbackCircle(_ content: Content) -> some View {
+        let rim = LinearGradient(
+            colors: colorScheme == .dark
+                ? [Color.white.opacity(0.40), Color.white.opacity(0.08), Color.white.opacity(0.22)]
+                : [Color.white.opacity(0.95), Color.white.opacity(0.38), Color.white.opacity(0.75)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        return content
+            .background {
+                Circle()
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        Circle().fill(
+                            colorScheme == .dark
+                                ? Color(hex: 0x0B1220).opacity(0.18)
+                                : Color.white.opacity(0.30)
+                        )
+                    }
+            }
+            .overlay {
+                Circle().strokeBorder(rim, lineWidth: 1.1)
+            }
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.12), radius: 12, x: 0, y: 5)
     }
 }
 
@@ -151,9 +216,14 @@ extension View {
     func doomGlassCard(
         cornerRadius: CGFloat = 24,
         borderColor: Color? = nil,
-        lineWidth: CGFloat = 1
+        lineWidth: CGFloat = 1.0,
+        interactive: Bool = false
     ) -> some View {
-        modifier(LiquidGlassModifier(cornerRadius: cornerRadius, borderColor: borderColor, lineWidth: lineWidth))
+        modifier(LiquidGlassModifier(cornerRadius: cornerRadius, borderColor: borderColor, lineWidth: lineWidth, interactive: interactive))
+    }
+
+    func doomCircularGlass(isHighlighted: Bool = false) -> some View {
+        modifier(CircularLiquidGlassModifier(isHighlighted: isHighlighted))
     }
 }
 
