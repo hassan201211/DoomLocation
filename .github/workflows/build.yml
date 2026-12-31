@@ -131,39 +131,50 @@ jobs:
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
             build
 
-      - name: Package DoomLocation-unsigned.ipa
+      - name: Package Unsigned IPAs (Full VPN + Lite GPS-Only)
         run: |
           set -euo pipefail
           PRODUCTS_DIR="build/DerivedData/Build/Products/Release-iphoneos"
-          APP_PATH="${PRODUCTS_DIR}/DoomLocation.app"
+          APP_PATH="${PRODUCTS_DIR}/DoomGPS.app"
           EXT_PATH="${PRODUCTS_DIR}/DoomTunnelExtension.appex"
 
           if [ ! -d "${APP_PATH}" ]; then
-            echo "ERROR: DoomLocation.app not found at ${APP_PATH}"
+            echo "ERROR: DoomGPS.app not found at ${APP_PATH}"
             ls -la "${PRODUCTS_DIR}"
             exit 1
           fi
 
-          rm -rf Payload DoomLocation-unsigned.ipa
+          mkdir -p dist
+
+          # 1) Full IPA (GPS + WireGuard Network Extension)
+          rm -rf Payload dist/DoomGPS-Full-VPN-unsigned.ipa
           mkdir -p Payload
           cp -R "${APP_PATH}" Payload/
 
-          # Ensure Network Extension is embedded inside PlugIns
-          if [ ! -d "Payload/DoomLocation.app/PlugIns/DoomTunnelExtension.appex" ] && [ -d "${EXT_PATH}" ]; then
-            mkdir -p "Payload/DoomLocation.app/PlugIns"
-            cp -R "${EXT_PATH}" "Payload/DoomLocation.app/PlugIns/"
+          if [ ! -d "Payload/DoomGPS.app/PlugIns/DoomTunnelExtension.appex" ] && [ -d "${EXT_PATH}" ]; then
+            mkdir -p "Payload/DoomGPS.app/PlugIns"
+            cp -R "${EXT_PATH}" "Payload/DoomGPS.app/PlugIns/"
           fi
 
-          echo "=== Packaged App Structure ==="
-          ls -la Payload/DoomLocation.app
-          ls -la Payload/DoomLocation.app/PlugIns || true
+          # Strip any stray ad-hoc signatures so sideloading signers sign cleanly
+          find Payload -name "_CodeSignature" -type d -exec rm -rf {} +
+          find Payload -name "embedded.mobileprovision" -type f -delete
 
-          zip -r -y DoomLocation-unsigned.ipa Payload
-          ls -lh DoomLocation-unsigned.ipa
+          echo "=== Full App Structure ==="
+          ls -la Payload/DoomGPS.app
+          ls -la Payload/DoomGPS.app/PlugIns || true
 
-      - name: Upload DoomLocation-unsigned.ipa Artifact
+          zip -r -y dist/DoomGPS-Full-VPN-unsigned.ipa Payload
+
+          # 2) Lite IPA (GPS-Only, no Network Extension — installs with ANY free/basic cert)
+          rm -rf Payload/DoomGPS.app/PlugIns dist/DoomGPS-Lite-GPSOnly-unsigned.ipa
+          zip -r -y dist/DoomGPS-Lite-GPSOnly-unsigned.ipa Payload
+
+          ls -lh dist/
+
+      - name: Upload Unsigned IPAs Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DoomLocation-unsigned-ipa
-          path: DoomLocation-unsigned.ipa
+          name: DoomGPS-unsigned-ipas
+          path: dist/*.ipa
           retention-days: 30

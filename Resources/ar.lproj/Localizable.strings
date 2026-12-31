@@ -1,5 +1,5 @@
 /* App & General */
-"app.name" = "DoomLocation";
+"app.name" = "DoomGPS";
 "common.cancel" = "إلغاء";
 "common.save" = "حفظ";
 "common.delete" = "حذف";

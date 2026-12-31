@@ -12,7 +12,7 @@ options:
 # ==============================================================================
 settings:
   base:
-    APP_DISPLAY_NAME: DoomLocation
+    APP_DISPLAY_NAME: DoomGPS
     APP_BUNDLE_ID: com.doom.locationvpn
     TUNNEL_BUNDLE_ID: com.doom.locationvpn.tunnel
     APP_GROUP_ID: group.com.doom.locationvpn
@@ -56,6 +56,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
         INFOPLIST_KEY_CFBundleDisplayName: $(APP_DISPLAY_NAME)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         HEADER_SEARCH_PATHS:
           - $(inherited)

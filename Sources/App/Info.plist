@@ -35,6 +35,8 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>DoomLocation needs local network access to communicate with your iOS device over lockdownd / RSD for GPS location simulation.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
