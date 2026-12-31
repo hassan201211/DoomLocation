@@ -84,6 +84,11 @@ jobs:
           sed -i '' '1s/swift-tools-version:5.3/swift-tools-version:5.5/' Vendor/WireGuardKit/Package.swift
           head -n 12 Vendor/WireGuardKit/Package.swift
 
+          # Fix WireGuardKitC.h missing <sys/types.h> under Xcode 26 Explicit Modules
+          { echo '#include <sys/types.h>'; cat Vendor/WireGuardKit/Sources/WireGuardKitC/WireGuardKitC.h; } > /tmp/WireGuardKitC.h
+          mv /tmp/WireGuardKitC.h Vendor/WireGuardKit/Sources/WireGuardKitC/WireGuardKitC.h
+          head -n 10 Vendor/WireGuardKit/Sources/WireGuardKitC/WireGuardKitC.h
+
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           CLANG_BIN="$(xcrun --sdk iphoneos --find clang)"
 
