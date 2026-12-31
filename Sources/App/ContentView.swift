@@ -4,20 +4,24 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// MARK: - Clean 3-Tab Root Navigation (Exact Locanger Layout)
+// MARK: - Root Navigation Tabs (Supports Native iOS 26 Liquid Glass TabView + Search Role)
 
-enum DoomTab: Int, CaseIterable, Identifiable {
+enum DoomTab: Int, CaseIterable, Identifiable, Hashable {
     case map = 0
     case favorites = 1
     case settings = 2
+    case search = 3
 
     var id: Int { rawValue }
+
+    static var mainTabs: [DoomTab] { [.map, .favorites, .settings] }
 
     var icon: String {
         switch self {
         case .map: return "map.fill"
         case .favorites: return "bookmark.fill"
         case .settings: return "gearshape.fill"
+        case .search: return "magnifyingglass"
         }
     }
 
@@ -26,6 +30,7 @@ enum DoomTab: Int, CaseIterable, Identifiable {
         case .map: return "tab.map"
         case .favorites: return "tab.favorites"
         case .settings: return "tab.settings"
+        case .search: return "search.popular_title"
         }
     }
 }
@@ -125,48 +130,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
-
-            // Active Tab View
-            Group {
-                switch activeTab {
-                case .map:
-                    mapTabContent
-                case .favorites:
-                    FavoritesTabView(
-                        currentCoordinate: targetCoordinate,
-                        currentPlaceLabel: selectedPlaceLabel,
-                        currentCountryCode: selectedCountry.id,
-                        onSelect: { favorite in
-                            selectFavorite(favorite)
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                                activeTab = .map
-                            }
-                        }
-                    )
-                    .padding(.bottom, 86)
-                case .settings:
-                    SettingsView(
-                        selectedCountry: $selectedCountry,
-                        isEmbeddedInTab: true,
-                        onOpenWireGuard: {
-                            showWireGuardSheet = true
-                        },
-                        onOpenOnboarding: {
-                            showOnboardingSheet = true
-                        }
-                    )
-                    .padding(.bottom, 86)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            // Native iOS 26 Liquid Glass 3-Tab Capsule + Separate Circular Search Button
-            bottomLiquidDock
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-        }
+        rootNavigationContainer
         .onAppear {
             restoreLastCountry()
             realLocation.onInitialFix = { realCoord in
@@ -179,17 +143,8 @@ struct ContentView: View {
         .sheet(isPresented: $showSearchSheet) {
             SearchDestinationsSheet(
                 onSelectCoordinate: { title, coord, countryCode in
-                    targetCoordinate = coord
-                    selectedPlaceLabel = title
-                    if let code = countryCode,
-                       let preset = CountryPreset.presets.first(where: { $0.id == code }) {
-                        selectedCountry = preset
-                    }
-                    mapRecenterToken = UUID()
+                    handleSelectedDestination(title: title, coord: coord, countryCode: countryCode)
                     showSearchSheet = false
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                        activeTab = .map
-                    }
                 }
             )
             .presentationDetents([.large])
@@ -229,9 +184,110 @@ struct ContentView: View {
         }
     }
 
+    /// Uses Apple's real native iOS 26 Liquid Glass `TabView` (with interactive finger-draggable
+    /// refractive magnifying loupe & circular `.search` tab) on iOS 26+, and custom glass dock on iOS 16–18.
+    @ViewBuilder
+    private var rootNavigationContainer: some View {
+        #if swift(>=6.2)
+        if #available(iOS 26.0, *) {
+            TabView(selection: $activeTab) {
+                Tab(l10n.tr("tab.map"), systemImage: "map.fill", value: DoomTab.map) {
+                    mapTabContent(usesNativeTabBar: true)
+                }
+
+                Tab(l10n.tr("tab.favorites"), systemImage: "bookmark.fill", value: DoomTab.favorites) {
+                    FavoritesTabView(
+                        currentCoordinate: targetCoordinate,
+                        currentPlaceLabel: selectedPlaceLabel,
+                        currentCountryCode: selectedCountry.id,
+                        onSelect: { favorite in
+                            selectFavorite(favorite)
+                            activeTab = .map
+                        }
+                    )
+                }
+
+                Tab(l10n.tr("tab.settings"), systemImage: "gearshape.fill", value: DoomTab.settings) {
+                    SettingsView(
+                        selectedCountry: $selectedCountry,
+                        isEmbeddedInTab: true,
+                        onOpenWireGuard: { showWireGuardSheet = true },
+                        onOpenOnboarding: { showOnboardingSheet = true }
+                    )
+                }
+
+                Tab(value: DoomTab.search, role: .search) {
+                    NativeSearchDestinationsTab(
+                        onSelectCoordinate: { title, coord, countryCode in
+                            handleSelectedDestination(title: title, coord: coord, countryCode: countryCode)
+                        }
+                    )
+                }
+            }
+            .tint(DoomTheme.lime)
+        } else {
+            legacyGlassDockContainer
+        }
+        #else
+        legacyGlassDockContainer
+        #endif
+    }
+
+    private var legacyGlassDockContainer: some View {
+        ZStack(alignment: .bottom) {
+            DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
+
+            Group {
+                switch activeTab {
+                case .map, .search:
+                    mapTabContent(usesNativeTabBar: false)
+                case .favorites:
+                    FavoritesTabView(
+                        currentCoordinate: targetCoordinate,
+                        currentPlaceLabel: selectedPlaceLabel,
+                        currentCountryCode: selectedCountry.id,
+                        onSelect: { favorite in
+                            selectFavorite(favorite)
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                                activeTab = .map
+                            }
+                        }
+                    )
+                    .padding(.bottom, 86)
+                case .settings:
+                    SettingsView(
+                        selectedCountry: $selectedCountry,
+                        isEmbeddedInTab: true,
+                        onOpenWireGuard: { showWireGuardSheet = true },
+                        onOpenOnboarding: { showOnboardingSheet = true }
+                    )
+                    .padding(.bottom, 86)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            bottomLiquidDock
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+        }
+    }
+
+    private func handleSelectedDestination(title: String, coord: CLLocationCoordinate2D, countryCode: String?) {
+        targetCoordinate = coord
+        selectedPlaceLabel = title
+        if let code = countryCode,
+           let preset = CountryPreset.presets.first(where: { $0.id == code }) {
+            selectedCountry = preset
+        }
+        mapRecenterToken = UUID()
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+            activeTab = .map
+        }
+    }
+
     // MARK: - Tab 1: Full-Screen Edge-to-Edge Map
 
-    private var mapTabContent: some View {
+    private func mapTabContent(usesNativeTabBar: Bool) -> some View {
         ZStack {
             InteractiveMapCanvas(
                 selectedCoordinate: $targetCoordinate,
@@ -270,7 +326,7 @@ struct ContentView: View {
                 bottomLocationCard
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 88)
+            .padding(.bottom, usesNativeTabBar ? 12 : 88)
         }
     }
 
@@ -586,7 +642,7 @@ struct ContentView: View {
     private var bottomLiquidDock: some View {
         HStack(spacing: 12) {
             HStack(spacing: 4) {
-                ForEach(DoomTab.allCases) { tab in
+                ForEach(DoomTab.mainTabs) { tab in
                     let isSelected = activeTab == tab
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -855,7 +911,116 @@ private struct VirtualJoystickPad: View {
     }
 }
 
-// MARK: - Search & Popular World Destinations Sheet (Bottom-Docked Search Bar like Locanger)
+// MARK: - Native iOS 26 Search Tab (Morphs Circular Search Icon into Floating Liquid Glass Search Bar)
+
+private struct NativeSearchDestinationsTab: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var l10n: LocalizationController
+
+    let onSelectCoordinate: (String, CLLocationCoordinate2D, String?) -> Void
+
+    @State private var query = ""
+    @State private var searchResults: [MKMapItem] = []
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if !searchResults.isEmpty {
+                            ForEach(Array(searchResults.prefix(12).enumerated()), id: \.offset) { _, item in
+                                Button {
+                                    let name = item.name ?? formatPlacemark(item.placemark)
+                                    onSelectCoordinate(name, item.placemark.coordinate, item.placemark.isoCountryCode)
+                                } label: {
+                                    rowCard(
+                                        icon: "mappin.circle.fill",
+                                        title: item.name ?? "",
+                                        subtitle: formatPlacemark(item.placemark)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        } else {
+                            ForEach(PopularLandmark.items) { lm in
+                                Button {
+                                    onSelectCoordinate(lm.title(isArabic: l10n.isArabic), lm.coordinate, lm.countryCode)
+                                } label: {
+                                    rowCard(
+                                        icon: lm.icon,
+                                        title: lm.title(isArabic: l10n.isArabic),
+                                        subtitle: lm.subtitle(isArabic: l10n.isArabic)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+            .navigationTitle(l10n.tr("search.popular_title"))
+            .navigationBarTitleDisplayMode(.large)
+            .searchable(text: $query, prompt: l10n.tr("search.placeholder"))
+            .onChange(of: query) { newValue in
+                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    searchResults = []
+                } else if trimmed.count >= 2 {
+                    let req = MKLocalSearch.Request()
+                    req.naturalLanguageQuery = trimmed
+                    MKLocalSearch(request: req).start { resp, _ in
+                        DispatchQueue.main.async {
+                            searchResults = resp?.mapItems ?? []
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func rowCard(icon: String, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(DoomTheme.lime)
+                .frame(width: 40, height: 40)
+                .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 15.5, weight: .bold))
+                    .foregroundStyle(DoomTheme.primaryText(colorScheme))
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            HStack(spacing: 4) {
+                Text(l10n.tr("search.teleport"))
+                    .font(.system(size: 13, weight: .bold))
+                Image(systemName: l10n.isArabic ? "chevron.left" : "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            .foregroundStyle(DoomTheme.lime)
+        }
+        .padding(12)
+        .background(DoomTheme.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func formatPlacemark(_ pm: MKPlacemark) -> String {
+        [pm.locality, pm.administrativeArea, pm.country].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+// MARK: - Search & Popular World Destinations Sheet (Fallback for iOS 16-18)
 
 private struct SearchDestinationsSheet: View {
     @Environment(\.dismiss) private var dismiss

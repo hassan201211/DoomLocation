@@ -16,8 +16,8 @@ settings:
     APP_BUNDLE_ID: com.doom.locationvpn
     TUNNEL_BUNDLE_ID: com.doom.locationvpn.tunnel
     APP_GROUP_ID: group.com.doom.locationvpn
-    MARKETING_VERSION: "1.8.0"
-    CURRENT_PROJECT_VERSION: "9"
+    MARKETING_VERSION: "1.9.0"
+    CURRENT_PROJECT_VERSION: "10"
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     TARGETED_DEVICE_FAMILY: "1,2"

@@ -769,7 +769,13 @@ final class LocationSpoofer: ObservableObject {
 
     // MARK: - Native iOS Bonjour (NetService) + Dual-Stack TCP + pairable_host_accept_fd
 
-    private final class PinCallbackBox {
+    private final class HostHandleBox: @unchecked Sendable {
+        let ptr: OpaquePointer
+        init(_ ptr: OpaquePointer) { self.ptr = ptr }
+        deinit { pairable_host_free(ptr) }
+    }
+
+    private final class PinCallbackBox: @unchecked Sendable {
         let onPin: (String) -> Void
         init(onPin: @escaping (String) -> Void) { self.onPin = onPin }
     }
@@ -834,12 +840,12 @@ final class LocationSpoofer: ObservableObject {
             return
         }
 
+        let hostBox = HostHandleBox(hostHandle)
         let serviceId = String(cString: cServiceId)
         let txtPlistData = Data(bytes: cTxtPtr, count: txtLen)
         idevice_string_free(cServiceId)
         idevice_data_free(cTxtPtr, UInt(txtLen))
 
-        // Convert XML plist TXT dictionary into NetService TXT record dictionary
         var txtDict: [String: Data] = [:]
         if let parsed = try? PropertyListSerialization.propertyList(from: txtPlistData, format: nil) as? [String: String] {
             for (k, v) in parsed {
@@ -847,19 +853,19 @@ final class LocationSpoofer: ObservableObject {
             }
         }
 
-        // 2. Bind a dual-stack IPv6+IPv4 TCP listening socket on an ephemeral port
+        // 2. Bind a dual-stack IPv6+IPv4 TCP listening socket
         let listenFd = Darwin.socket(AF_INET6, SOCK_STREAM, 0)
         guard listenFd >= 0 else {
-            pairable_host_free(hostHandle)
             keepAlive.stop()
             isRemotePairingActive = false
             remotePairingError = "Failed to create TCP listener socket."
             return
         }
 
-        var reuse: Int32 = 1
-        setsockopt(listenFd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
-        var v6Only: Int32 = 0 // Accept BOTH IPv6 and IPv4 connections!
+        var yes: Int32 = 1
+        setsockopt(listenFd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(listenFd, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var v6Only: Int32 = 0
         setsockopt(listenFd, IPPROTO_IPV6, IPV6_V6ONLY, &v6Only, socklen_t(MemoryLayout<Int32>.size))
 
         var bindAddr = sockaddr_in6()
@@ -875,7 +881,6 @@ final class LocationSpoofer: ObservableObject {
         }
         guard bindRes == 0, Darwin.listen(listenFd, 8) == 0 else {
             Darwin.close(listenFd)
-            pairable_host_free(hostHandle)
             keepAlive.stop()
             isRemotePairingActive = false
             remotePairingError = "Failed to bind/listen on local port."
@@ -892,7 +897,7 @@ final class LocationSpoofer: ObservableObject {
         let assignedPort = Int32(UInt16(bigEndian: boundAddr.sin6_port))
         activeListenFd = listenFd
 
-        // 3. Publish via Apple's native Bonjour (mDNSResponder) with automatic first-try retry
+        // 3. Publish cleanly once via Apple's native Bonjour (never mutate TXT mid-handshake!)
         let netService = NetService(
             domain: "local.",
             type: "_remotepairing-pairable-host._tcp.",
@@ -908,14 +913,8 @@ final class LocationSpoofer: ObservableObject {
         netService.publish()
         activeNetService = netService
 
-        // Re-announce once after 1.2s in case iOS Local Network permission dialog just completed
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self, weak netService] in
-            guard let self, let netService, self.activeNetService === netService, !localCancelFlag.isCanceled else { return }
-            netService.setTXTRecord(NetService.data(fromTXTRecord: txtDict))
-        }
-
         let destPath = rpPairingFileURL.path
-        let box = PinCallbackBox { [weak self] rawPin in
+        let pinBox = PinCallbackBox { [weak self] rawPin in
             let digits = rawPin.filter(\.isNumber)
             let formatted: String
             if digits.count == 6 {
@@ -925,7 +924,6 @@ final class LocationSpoofer: ObservableObject {
                 formatted = rawPin
             }
 
-            // Immediately fire high-priority notification banner over iPhone Settings!
             PairingNotifier.sendPinNotification(formattedPin: formatted)
 
             Task { @MainActor [weak self] in
@@ -933,21 +931,12 @@ final class LocationSpoofer: ObservableObject {
                 UIPasteboard.general.string = digits.isEmpty ? rawPin : digits
             }
         }
-        let retainedCtx = Unmanaged.passRetained(box).toOpaque()
 
-        // 4. Accept incoming device connections on background queue and run SRP pair-setup via pairable_host_accept_fd
+        // 4. Accept connections without blocking: each clientFd runs concurrently so speculative
+        // probes never invalidate or block the real iOS SRP pair-setup connection.
         pairingQueue.async { [weak self] in
             defer {
-                Unmanaged<PinCallbackBox>.fromOpaque(retainedCtx).release()
-                pairable_host_free(hostHandle)
                 Darwin.close(listenFd)
-            }
-
-            let pinCallback: @convention(c) (UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { cPin, ctx in
-                guard let cPin, let ctx else { return }
-                let pinStr = String(cString: cPin)
-                let cbBox = Unmanaged<PinCallbackBox>.fromOpaque(ctx).takeUnretainedValue()
-                cbBox.onPin(pinStr)
             }
 
             while !localCancelFlag.isCanceled {
@@ -965,49 +954,69 @@ final class LocationSpoofer: ObservableObject {
                 }
                 if clientFd < 0 { continue }
 
-                var rpFilePtr: OpaquePointer?
-                let acceptErr = pairable_host_accept_fd(
-                    hostHandle,
-                    clientFd,
-                    pinCallback,
-                    retainedCtx,
-                    nil,
-                    &rpFilePtr
-                )
-                Darwin.close(clientFd)
+                var optOne: Int32 = 1
+                setsockopt(clientFd, SOL_SOCKET, SO_NOSIGPIPE, &optOne, socklen_t(MemoryLayout<Int32>.size))
+                setsockopt(clientFd, SOL_SOCKET, SO_KEEPALIVE, &optOne, socklen_t(MemoryLayout<Int32>.size))
+                setsockopt(clientFd, IPPROTO_TCP, TCP_NODELAY, &optOne, socklen_t(MemoryLayout<Int32>.size))
 
-                if let acceptErr {
-                    let msg = acceptErr.pointee.message.map { String(cString: $0) } ?? "Pairing handshake error"
-                    idevice_error_free(acceptErr)
-                    // Keep listening in case iOS retries after a quick probe or passcode retry
-                    Task { @MainActor [weak self] in
-                        if !localCancelFlag.isCanceled {
-                            self?.remotePairingError = msg
-                        }
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    let retainedCtx = Unmanaged.passRetained(pinBox).toOpaque()
+                    defer {
+                        Unmanaged<PinCallbackBox>.fromOpaque(retainedCtx).release()
+                        Darwin.close(clientFd)
                     }
-                    continue
-                }
 
-                if let rpFile = rpFilePtr {
-                    let writeErr = destPath.withCString { cPath in
-                        rp_pairing_file_write(rpFile, cPath)
+                    let pinCallback: @convention(c) (UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { cPin, ctx in
+                        guard let cPin, let ctx else { return }
+                        let pinStr = String(cString: cPin)
+                        let cbBox = Unmanaged<PinCallbackBox>.fromOpaque(ctx).takeUnretainedValue()
+                        cbBox.onPin(pinStr)
                     }
-                    rp_pairing_file_free(rpFile)
 
-                    if let writeErr {
-                        let msg = writeErr.pointee.message.map { String(cString: $0) } ?? "Failed to write pairing file"
-                        idevice_error_free(writeErr)
+                    var rpFilePtr: OpaquePointer?
+                    let acceptErr = pairable_host_accept_fd(
+                        hostBox.ptr,
+                        clientFd,
+                        pinCallback,
+                        retainedCtx,
+                        nil,
+                        &rpFilePtr
+                    )
+
+                    if let acceptErr {
+                        let msg = acceptErr.pointee.message.map { String(cString: $0) } ?? "Pairing handshake error"
+                        idevice_error_free(acceptErr)
                         Task { @MainActor [weak self] in
-                            self?.finishPairingUI(success: false, error: msg)
+                            if !localCancelFlag.isCanceled {
+                                self?.remotePairingError = msg
+                            }
                         }
                         return
                     }
 
-                    PairingNotifier.sendSuccessNotification()
-                    Task { @MainActor [weak self] in
-                        self?.finishPairingUI(success: true, error: nil)
+                    if let rpFile = rpFilePtr {
+                        localCancelFlag.set(true)
+                        let writeErr = destPath.withCString { cPath in
+                            rp_pairing_file_write(rpFile, cPath)
+                        }
+                        rp_pairing_file_free(rpFile)
+
+                        if let writeErr {
+                            let msg = writeErr.pointee.message.map { String(cString: $0) } ?? "Failed to write pairing file"
+                            idevice_error_free(writeErr)
+                            Task { @MainActor [weak self] in
+                                self?.finishPairingUI(success: false, error: msg)
+                            }
+                            return
+                        }
+
+                        // Let iOS finish reading the final handshake ACK before tearing down Bonjour
+                        Thread.sleep(forTimeInterval: 0.4)
+                        PairingNotifier.sendSuccessNotification()
+                        Task { @MainActor [weak self] in
+                            self?.finishPairingUI(success: true, error: nil)
+                        }
                     }
-                    return
                 }
             }
         }

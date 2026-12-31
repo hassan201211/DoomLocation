@@ -101,7 +101,7 @@ struct SettingsView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme))
 
-                Text("v1.8.0 • Build 9")
+                Text("v1.9.0 • Build 10")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme).opacity(0.75))
             }
