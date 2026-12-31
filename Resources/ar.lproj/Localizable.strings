@@ -45,6 +45,7 @@
 /* 3-Step Pairing Code Guide */
 "pair.pin_title" = "اكتب هذا الرمز\nفي الإعدادات";
 "pair.broadcasting" = "جاري بث DoomGPS للآيفون...";
+"pair.notif_hint" = "اسمح بالإشعارات! فور ما تضغط (Pair with DoomGPS) بالإعدادات وتدخل رمز قفل الآيفون، راح يوصلك إشعار مباشر بالأعلى فيه رمز الاقتران (6 أرقام).";
 "pair.guide_1_title" = "افتح نمط المطور";
 "pair.guide_1_desc" = "ادخل الإعدادات ← الخصوصية والأمن ← نمط المطور (تأكد إنه مشغّل).";
 "pair.guide_2_title" = "اختر DoomGPS من القائمة";

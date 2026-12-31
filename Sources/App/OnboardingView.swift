@@ -406,6 +406,24 @@ struct OnboardingView: View {
                         .padding(.horizontal, 16)
                         .doomGlassCard(cornerRadius: 22, borderColor: DoomTheme.lime.opacity(0.45))
 
+                        // Notification Notice Banner
+                        HStack(spacing: 10) {
+                            Image(systemName: "bell.badge.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(DoomTheme.lime)
+                            Text(l10n.tr("pair.notif_hint"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(DoomTheme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(12)
+                        .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(DoomTheme.lime.opacity(0.45), lineWidth: 1)
+                        }
+
                         // 3 Clear Step-by-Step Instructions
                         VStack(alignment: .leading, spacing: 0) {
                             guidedStepRow(

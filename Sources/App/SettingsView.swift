@@ -98,7 +98,7 @@ struct SettingsView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme))
 
-                Text("v1.3.0 • iOS 16–26")
+                Text("v1.4.0 • iOS 16–26")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme).opacity(0.8))
             }

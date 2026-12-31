@@ -45,6 +45,7 @@
 /* 3-Step Pairing Code Guide */
 "pair.pin_title" = "Enter This Code\nin Settings";
 "pair.broadcasting" = "Broadcasting DoomGPS to iPhone...";
+"pair.notif_hint" = "Allow Notifications! As soon as you tap 'Pair with DoomGPS' in Settings and enter your iPhone passcode, you'll receive a banner notification with the 6-digit code.";
 "pair.guide_1_title" = "Open Developer Mode";
 "pair.guide_1_desc" = "Go to iPhone Settings -> Privacy & Security -> Developer Mode (make sure it is ON).";
 "pair.guide_2_title" = "Choose DoomGPS";

@@ -131,7 +131,20 @@ struct IdeviceFfiError *pairable_host_accept(
     struct RpPairingFileHandle **out_pairing_file
 );
 
+struct IdeviceFfiError *rp_pairing_file_read(const char *path,
+                                             struct RpPairingFileHandle **out);
 struct IdeviceFfiError *rp_pairing_file_write(struct RpPairingFileHandle *handle, const char *path);
 void rp_pairing_file_free(struct RpPairingFileHandle *handle);
+
+struct IdeviceFfiError *tunnel_create_rppairing(
+    const idevice_sockaddr *addr,
+    idevice_socklen_t addr_len,
+    const char *hostname,
+    struct RpPairingFileHandle *pairing_file,
+    const char *(*pin_callback)(void *context),
+    void *pin_context,
+    struct AdapterHandle **out_adapter,
+    struct RsdHandshakeHandle **out_handshake
+);
 
 #endif /* IDEVICE_H */

@@ -1,7 +1,10 @@
+import AVFoundation
 import CoreLocation
 import Darwin
 import Foundation
 import IDevice
+import UIKit
+import UserNotifications
 
 // MARK: - Errors
 
@@ -9,27 +12,194 @@ enum LocationSpooferError: LocalizedError {
     case missingPairingFile
     case invalidDeviceIP(String)
     case pairingImportFailed(String)
+    case remotePairingServiceNotFound
     case ffiError(stage: String, code: Int32, message: String)
 
     var errorDescription: String? {
         switch self {
         case .missingPairingFile:
-            return "No .mobiledevicepairing file is imported."
+            return "No pairing file is loaded. Pair your device or import a .mobiledevicepairing file."
         case .invalidDeviceIP(let ip):
             return "Invalid target device IP address: \(ip)"
         case .pairingImportFailed(let reason):
             return "Failed to import pairing file: \(reason)"
+        case .remotePairingServiceNotFound:
+            return "Could not find _remotepairing._tcp service on Wi-Fi. Make sure Wi-Fi and Developer Mode are ON."
         case .ffiError(let stage, let code, let message):
             return "\(stage) failed [\(code)]: \(message)"
         }
     }
 }
 
-// MARK: - Low-level IDevice Rust FFI Session (iOS 17+ CoreDeviceProxy -> RSD -> DVT)
+// MARK: - Silent Background Keep-Alive (Keeps TCP Listener Alive While User Is In iPhone Settings)
 
-/// Owns the active C/Rust FFI handles for `jkcoxson/idevice` DVT LocationSimulation.
-/// All calls run on a dedicated serial background queue because `idevice` adapter/stream
-/// handles are not thread-safe across concurrent callers.
+@MainActor
+private final class BackgroundPairingKeepAlive {
+    private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var silentPlayer: AVAudioPlayer?
+
+    func start() {
+        stop()
+
+        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "DoomGPSRemotePairing") { [weak self] in
+            Task { @MainActor in
+                self?.endBackgroundTaskOnly()
+            }
+        }
+
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+
+            let wavData = Self.makeSilentWavData()
+            let player = try AVAudioPlayer(data: wavData)
+            player.volume = 0.0
+            player.numberOfLoops = -1
+            player.prepareToPlay()
+            player.play()
+            silentPlayer = player
+        } catch {
+            // Fall back to beginBackgroundTask alone if audio session fails.
+        }
+    }
+
+    func stop() {
+        silentPlayer?.stop()
+        silentPlayer = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        endBackgroundTaskOnly()
+    }
+
+    private func endBackgroundTaskOnly() {
+        if bgTaskID != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTaskID)
+            bgTaskID = .invalid
+        }
+    }
+
+    /// Generates a 1-second silent 8kHz 16-bit mono PCM WAV in memory.
+    private static func makeSilentWavData() -> Data {
+        let sampleRate: UInt32 = 8000
+        let numChannels: UInt16 = 1
+        let bitsPerSample: UInt16 = 16
+        let dataSize: UInt32 = sampleRate * UInt32(numChannels) * UInt32(bitsPerSample / 8)
+        let chunkSize: UInt32 = 36 + dataSize
+        let byteRate: UInt32 = sampleRate * UInt32(numChannels) * UInt32(bitsPerSample / 8)
+        let blockAlign: UInt16 = numChannels * (bitsPerSample / 8)
+
+        var data = Data()
+        data.append(contentsOf: "RIFF".utf8)
+        data.append(withUnsafeBytes(of: chunkSize.littleEndian) { Data($0) })
+        data.append(contentsOf: "WAVE".utf8)
+        data.append(contentsOf: "fmt ".utf8)
+        data.append(withUnsafeBytes(of: UInt32(16).littleEndian) { Data($0) })
+        data.append(withUnsafeBytes(of: UInt16(1).littleEndian) { Data($0) })
+        data.append(withUnsafeBytes(of: numChannels.littleEndian) { Data($0) })
+        data.append(withUnsafeBytes(of: sampleRate.littleEndian) { Data($0) })
+        data.append(withUnsafeBytes(of: byteRate.littleEndian) { Data($0) })
+        data.append(withUnsafeBytes(of: blockAlign.littleEndian) { Data($0) })
+        data.append(withUnsafeBytes(of: bitsPerSample.littleEndian) { Data($0) })
+        data.append(contentsOf: "data".utf8)
+        data.append(withUnsafeBytes(of: dataSize.littleEndian) { Data($0) })
+        data.append(Data(count: Int(dataSize)))
+        return data
+    }
+}
+
+// MARK: - Local Notification Helper for 6-Digit Pairing PIN
+
+private enum PairingNotifier {
+    static func requestPermission() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    static func sendPinNotification(formattedPin: String) {
+        let isArabic = Locale.preferredLanguages.first?.hasPrefix("ar") == true
+        let content = UNMutableNotificationContent()
+        content.title = isArabic ? "🔐 رمز اقتران DoomGPS" : "🔐 DoomGPS Pairing Code"
+        content.body = isArabic
+            ? "اكتب هذا الرمز الآن في الإعدادات: \(formattedPin)"
+            : "Enter this code in Settings now: \(formattedPin)"
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.1, repeats: false)
+        let req = UNNotificationRequest(identifier: "doomgps.pairing.pin", content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(req)
+    }
+
+    static func sendSuccessNotification() {
+        let isArabic = Locale.preferredLanguages.first?.hasPrefix("ar") == true
+        let content = UNMutableNotificationContent()
+        content.title = isArabic ? "✅ تم اقتران DoomGPS بنجاح!" : "✅ DoomGPS Paired Successfully!"
+        content.body = isArabic
+            ? "ارجع الآن إلى التطبيق لتغيير موقعك فوراً."
+            : "Return to DoomGPS now to spoof your location."
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.1, repeats: false)
+        let req = UNNotificationRequest(identifier: "doomgps.pairing.done", content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(req)
+    }
+}
+
+// MARK: - Bonjour Discovery for `_remotepairing._tcp.` (for RPPairing Tunnel)
+
+private final class RemotePairingDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+    private let browser = NetServiceBrowser()
+    private var resolvingServices: [NetService] = []
+    private var continuation: CheckedContinuation<[Data], Never>?
+    private var resolvedAddresses: [Data] = []
+    private var timeoutWorkItem: DispatchWorkItem?
+
+    func discoverAddresses(timeout: TimeInterval = 4.0) async -> [Data] {
+        await withCheckedContinuation { cont in
+            DispatchQueue.main.async {
+                self.continuation = cont
+                self.resolvedAddresses = []
+                self.resolvingServices = []
+                self.browser.delegate = self
+                self.browser.searchForServices(ofType: "_remotepairing._tcp.", inDomain: "local.")
+
+                let work = DispatchWorkItem { [weak self] in
+                    self?.finish()
+                }
+                self.timeoutWorkItem = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: work)
+            }
+        }
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        resolvingServices.append(service)
+        service.delegate = self
+        service.resolve(withTimeout: 3.0)
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        if let addrs = sender.addresses, !addrs.isEmpty {
+            resolvedAddresses.append(contentsOf: addrs)
+            finish()
+        }
+    }
+
+    private func finish() {
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
+        browser.stop()
+        resolvingServices.forEach { $0.stop() }
+        resolvingServices.removeAll()
+        if let cont = continuation {
+            continuation = nil
+            cont.resume(returning: resolvedAddresses)
+        }
+    }
+}
+
+// MARK: - Low-level IDevice Rust FFI Session (Supports Both RPPairing & Classic Lockdown)
+
 private final class IDeviceLocationBridge {
     private let queue = DispatchQueue(label: "com.doom.locationvpn.idevice.ffi", qos: .userInitiated)
     private static var loggerInitialized = false
@@ -38,8 +208,7 @@ private final class IDeviceLocationBridge {
     private var handshake: OpaquePointer?
     private var remoteServer: OpaquePointer?
     private var locationSim: OpaquePointer?
-    private var connectedIP: String?
-    private var connectedPairingPath: String?
+    private var connectedKey: String?
 
     deinit {
         teardownHandlesLocked()
@@ -48,13 +217,20 @@ private final class IDeviceLocationBridge {
     func setLocation(
         latitude: Double,
         longitude: Double,
-        pairingPath: String,
-        deviceIP: String
+        lockdownPairingPath: String?,
+        rpPairingPath: String?,
+        deviceIP: String,
+        discoveredRPAddresses: [Data]
     ) async throws {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
-                    try self.ensureConnectedLocked(pairingPath: pairingPath, deviceIP: deviceIP)
+                    try self.ensureConnectedLocked(
+                        lockdownPairingPath: lockdownPairingPath,
+                        rpPairingPath: rpPairingPath,
+                        deviceIP: deviceIP,
+                        discoveredRPAddresses: discoveredRPAddresses
+                    )
                     guard let sim = self.locationSim else {
                         throw LocationSpooferError.ffiError(
                             stage: "location_simulation_set",
@@ -68,7 +244,6 @@ private final class IDeviceLocationBridge {
                     )
                     continuation.resume()
                 } catch {
-                    // Reset stale handles on failure so the next attempt starts clean.
                     self.teardownHandlesLocked()
                     continuation.resume(throwing: error)
                 }
@@ -76,12 +251,22 @@ private final class IDeviceLocationBridge {
         }
     }
 
-    func clearLocation(pairingPath: String, deviceIP: String) async throws {
+    func clearLocation(
+        lockdownPairingPath: String?,
+        rpPairingPath: String?,
+        deviceIP: String,
+        discoveredRPAddresses: [Data]
+    ) async throws {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
                     if self.locationSim == nil {
-                        try self.ensureConnectedLocked(pairingPath: pairingPath, deviceIP: deviceIP)
+                        try self.ensureConnectedLocked(
+                            lockdownPairingPath: lockdownPairingPath,
+                            rpPairingPath: rpPairingPath,
+                            deviceIP: deviceIP,
+                            discoveredRPAddresses: discoveredRPAddresses
+                        )
                     }
                     if let sim = self.locationSim {
                         try self.checkFFI(
@@ -105,23 +290,103 @@ private final class IDeviceLocationBridge {
         }
     }
 
-    // MARK: - Private FFI Handshake
+    // MARK: - Private Connection Paths
 
-    private func ensureConnectedLocked(pairingPath: String, deviceIP: String) throws {
+    private func ensureConnectedLocked(
+        lockdownPairingPath: String?,
+        rpPairingPath: String?,
+        deviceIP: String,
+        discoveredRPAddresses: [Data]
+    ) throws {
         if !Self.loggerInitialized {
             _ = idevice_init_logger(IDevice.Info, IDevice.Disabled, nil)
             Self.loggerInitialized = true
         }
 
-        if locationSim != nil,
-           connectedIP == deviceIP,
-           connectedPairingPath == pairingPath {
+        let key = "\(lockdownPairingPath ?? "")|\(rpPairingPath ?? "")|\(deviceIP)"
+        if locationSim != nil, connectedKey == key {
             return
         }
 
         teardownHandlesLocked()
 
-        // 1. Build sockaddr_in for lockdownd (port 62078)
+        // Path A: Native On-Device 6-Digit Remote Pairing (`RpPairingFile` + `_remotepairing._tcp`)
+        if let rpPath = rpPairingPath, !discoveredRPAddresses.isEmpty {
+            if let (ad, hs) = try? connectViaRPPairingLocked(rpPath: rpPath, addresses: discoveredRPAddresses) {
+                self.adapter = ad
+                self.handshake = hs
+                try finishDVTLocationSetupLocked(adapter: ad, handshake: hs, key: key)
+                return
+            }
+        }
+
+        // Path B: Classic Lockdown Pairing File (`.mobiledevicepairing` over `deviceIP:62078`)
+        if let lockdownPath = lockdownPairingPath {
+            let (ad, hs) = try connectViaLockdownLocked(pairingPath: lockdownPath, deviceIP: deviceIP)
+            self.adapter = ad
+            self.handshake = hs
+            try finishDVTLocationSetupLocked(adapter: ad, handshake: hs, key: key)
+            return
+        }
+
+        if rpPairingPath != nil {
+            throw LocationSpooferError.remotePairingServiceNotFound
+        }
+        throw LocationSpooferError.missingPairingFile
+    }
+
+    private func connectViaRPPairingLocked(
+        rpPath: String,
+        addresses: [Data]
+    ) throws -> (OpaquePointer, OpaquePointer) {
+        var rpHandlePtr: OpaquePointer?
+        try rpPath.withCString { cPath in
+            try checkFFI(rp_pairing_file_read(cPath, &rpHandlePtr), stage: "rp_pairing_file_read")
+        }
+        guard let rpHandle = rpHandlePtr else {
+            throw LocationSpooferError.ffiError(stage: "rp_pairing_file_read", code: -1, message: "Null RpPairingFile")
+        }
+        defer { rp_pairing_file_free(rpHandle) }
+
+        var lastError: Error = LocationSpooferError.remotePairingServiceNotFound
+        for addrData in addresses {
+            var outAdapter: OpaquePointer?
+            var outHandshake: OpaquePointer?
+
+            let errPtr: UnsafeMutablePointer<IdeviceFfiError>? = addrData.withUnsafeBytes { rawBuf in
+                guard let base = rawBuf.baseAddress else { return nil }
+                let sockPtr = base.assumingMemoryBound(to: sockaddr.self)
+                return "DoomGPS".withCString { cHost in
+                    tunnel_create_rppairing(
+                        sockPtr,
+                        socklen_t(addrData.count),
+                        cHost,
+                        rpHandle,
+                        nil,
+                        nil,
+                        &outAdapter,
+                        &outHandshake
+                    )
+                }
+            }
+
+            if let errPtr {
+                lastError = consumeFFIError(errPtr, stage: "tunnel_create_rppairing")
+                continue
+            }
+
+            if let ad = outAdapter, let hs = outHandshake {
+                return (ad, hs)
+            }
+        }
+
+        throw lastError
+    }
+
+    private func connectViaLockdownLocked(
+        pairingPath: String,
+        deviceIP: String
+    ) throws -> (OpaquePointer, OpaquePointer) {
         var addrIn = sockaddr_in()
         addrIn.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addrIn.sin_family = sa_family_t(AF_INET)
@@ -134,7 +399,6 @@ private final class IDeviceLocationBridge {
             throw LocationSpooferError.invalidDeviceIP(deviceIP)
         }
 
-        // 2. Read pairing file
         var pairingPtr: OpaquePointer?
         try pairingPath.withCString { cPath in
             try checkFFI(
@@ -146,11 +410,10 @@ private final class IDeviceLocationBridge {
             throw LocationSpooferError.ffiError(stage: "idevice_pairing_file_read", code: -1, message: "Null pairing handle")
         }
 
-        // 3. Create TCP provider (consumes `pairing` on success; free on failure)
         var providerPtr: OpaquePointer?
         let providerErr: UnsafeMutablePointer<IdeviceFfiError>? = withUnsafePointer(to: &addrIn) { addrPtr in
             addrPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
-                "DoomLocation".withCString { labelPtr in
+                "DoomGPS".withCString { labelPtr in
                     idevice_tcp_provider_new(sockPtr, pairing, labelPtr, &providerPtr)
                 }
             }
@@ -163,7 +426,6 @@ private final class IDeviceLocationBridge {
             throw LocationSpooferError.ffiError(stage: "idevice_tcp_provider_new", code: -1, message: "Null provider handle")
         }
 
-        // 4. Connect to CoreDeviceProxy
         var coreDevicePtr: OpaquePointer?
         let cdpErr = core_device_proxy_connect(provider, &coreDevicePtr)
         idevice_provider_free(provider)
@@ -174,14 +436,12 @@ private final class IDeviceLocationBridge {
             throw LocationSpooferError.ffiError(stage: "core_device_proxy_connect", code: -1, message: "Null CoreDeviceProxy handle")
         }
 
-        // 5. Retrieve server RSD port
         var rsdPort: UInt16 = 0
         if let err = core_device_proxy_get_server_rsd_port(coreDevice, &rsdPort) {
             core_device_proxy_free(coreDevice)
             throw consumeFFIError(err, stage: "core_device_proxy_get_server_rsd_port")
         }
 
-        // 6. Create software TCP adapter (consumes `coreDevice` unconditionally)
         var adapterPtr: OpaquePointer?
         try checkFFI(
             core_device_proxy_create_tcp_adapter(coreDevice, &adapterPtr),
@@ -190,30 +450,35 @@ private final class IDeviceLocationBridge {
         guard let adapter = adapterPtr else {
             throw LocationSpooferError.ffiError(stage: "core_device_proxy_create_tcp_adapter", code: -1, message: "Null AdapterHandle")
         }
-        self.adapter = adapter
 
-        // 7. Connect adapter to RSD port
         var streamPtr: OpaquePointer?
-        try checkFFI(
-            adapter_connect(adapter, rsdPort, &streamPtr),
-            stage: "adapter_connect"
-        )
+        if let err = adapter_connect(adapter, rsdPort, &streamPtr) {
+            adapter_free(adapter)
+            throw consumeFFIError(err, stage: "adapter_connect")
+        }
         guard let stream = streamPtr else {
+            adapter_free(adapter)
             throw LocationSpooferError.ffiError(stage: "adapter_connect", code: -1, message: "Null RSD stream")
         }
 
-        // 8. Perform RSD handshake (consumes `stream` unconditionally)
         var handshakePtr: OpaquePointer?
-        try checkFFI(
-            rsd_handshake_new(stream, &handshakePtr),
-            stage: "rsd_handshake_new"
-        )
+        if let err = rsd_handshake_new(stream, &handshakePtr) {
+            adapter_free(adapter)
+            throw consumeFFIError(err, stage: "rsd_handshake_new")
+        }
         guard let handshake = handshakePtr else {
+            adapter_free(adapter)
             throw LocationSpooferError.ffiError(stage: "rsd_handshake_new", code: -1, message: "Null RsdHandshakeHandle")
         }
-        self.handshake = handshake
 
-        // 9. Connect DVT RemoteServerClient over RSD
+        return (adapter, handshake)
+    }
+
+    private func finishDVTLocationSetupLocked(
+        adapter: OpaquePointer,
+        handshake: OpaquePointer,
+        key: String
+    ) throws {
         var remoteServerPtr: OpaquePointer?
         try checkFFI(
             remote_server_connect_rsd(adapter, handshake, &remoteServerPtr),
@@ -224,7 +489,6 @@ private final class IDeviceLocationBridge {
         }
         self.remoteServer = remoteServer
 
-        // 10. Open DVT LocationSimulationClient
         var locationSimPtr: OpaquePointer?
         try checkFFI(
             location_simulation_new(remoteServer, &locationSimPtr),
@@ -234,8 +498,7 @@ private final class IDeviceLocationBridge {
             throw LocationSpooferError.ffiError(stage: "location_simulation_new", code: -1, message: "Null LocationSimulationHandle")
         }
         self.locationSim = locationSim
-        self.connectedIP = deviceIP
-        self.connectedPairingPath = pairingPath
+        self.connectedKey = key
     }
 
     private func teardownHandlesLocked() {
@@ -258,8 +521,7 @@ private final class IDeviceLocationBridge {
             adapter_free(ad)
             adapter = nil
         }
-        connectedIP = nil
-        connectedPairingPath = nil
+        connectedKey = nil
     }
 
     private func checkFFI(_ err: UnsafeMutablePointer<IdeviceFfiError>?, stage: String) throws {
@@ -270,12 +532,7 @@ private final class IDeviceLocationBridge {
 
     private func consumeFFIError(_ err: UnsafeMutablePointer<IdeviceFfiError>, stage: String) -> LocationSpooferError {
         let code = err.pointee.code
-        let message: String
-        if let msgPtr = err.pointee.message {
-            message = String(cString: msgPtr)
-        } else {
-            message = "Unknown FFI error"
-        }
+        let message = err.pointee.message.map { String(cString: $0) } ?? "Unknown FFI error"
         idevice_error_free(err)
         return .ffiError(stage: stage, code: code, message: message)
     }
@@ -283,7 +540,6 @@ private final class IDeviceLocationBridge {
 
 // MARK: - Observable ViewModel
 
-/// High-level GPS Location Spoofer managing the `.mobiledevicepairing` file and `IDevice` FFI calls.
 @MainActor
 final class LocationSpoofer: ObservableObject {
     @Published private(set) var hasPairingFile = false
@@ -304,15 +560,15 @@ final class LocationSpoofer: ObservableObject {
     @Published private(set) var remotePairingError: String?
     @Published private(set) var remotePairingSucceeded = false
 
-    private var remotePairingCancelPtr: OpaquePointer?
-    private let pairingQueue = DispatchQueue(label: "com.doom.locationvpn.remotepairing", qos: .userInitiated)
-
     @Published var targetDeviceIP: String {
         didSet {
             AppConstants.sharedDefaults.set(targetDeviceIP, forKey: AppConstants.StorageKey.targetDeviceIP)
         }
     }
 
+    private var remotePairingCancelPtr: OpaquePointer?
+    private let pairingQueue = DispatchQueue(label: "com.doom.locationvpn.remotepairing", qos: .userInitiated)
+    private let keepAlive = BackgroundPairingKeepAlive()
     private let bridge = IDeviceLocationBridge()
     private let fileManager = FileManager.default
 
@@ -326,48 +582,37 @@ final class LocationSpoofer: ObservableObject {
         }
     }
 
-    /// Scans the app's public Files folder (`On My iPhone / DoomGPS`) for any
-    /// `.mobiledevicepairing` or `.plist` pairing file and imports it automatically.
-    @discardableResult
-    func scanDocumentsFolderForPairingFile() -> Bool {
-        guard let docsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first,
-              let files = try? fileManager.contentsOfDirectory(
-                at: docsURL,
-                includingPropertiesForKeys: [.contentModificationDateKey],
-                options: [.skipsHiddenFiles]
-              ) else {
-            return false
-        }
+    // MARK: - Pairing File Storage (Both Lockdown & On-Device RPPairing)
 
-        let candidates = files.filter { url in
-            let ext = url.pathExtension.lowercased()
-            return ext == "mobiledevicepairing" || ext == "plist"
-        }
-
-        guard let match = candidates.first else { return false }
-        do {
-            try importPairingFile(from: match)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    // MARK: - Pairing File Storage
-
-    var pairingFileURL: URL {
+    private var storageFolderURL: URL {
         let supportDir = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
         let folder = supportDir.appendingPathComponent("DoomLocation", isDirectory: true)
         if !fileManager.fileExists(atPath: folder.path) {
             try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         }
-        return folder.appendingPathComponent("device.mobiledevicepairing")
+        return folder
+    }
+
+    var pairingFileURL: URL {
+        storageFolderURL.appendingPathComponent("device.mobiledevicepairing")
+    }
+
+    var rpPairingFileURL: URL {
+        storageFolderURL.appendingPathComponent("device.rppairing")
+    }
+
+    var hasLockdownPairingFile: Bool {
+        fileManager.fileExists(atPath: pairingFileURL.path)
+    }
+
+    var hasRPPairingFile: Bool {
+        fileManager.fileExists(atPath: rpPairingFileURL.path)
     }
 
     func refreshPairingFileState() {
-        let url = pairingFileURL
-        guard fileManager.fileExists(atPath: url.path) else {
+        let activeURL: URL? = hasRPPairingFile ? rpPairingFileURL : (hasLockdownPairingFile ? pairingFileURL : nil)
+        guard let url = activeURL else {
             hasPairingFile = false
             pairingFileName = nil
             pairingImportedAt = nil
@@ -381,6 +626,31 @@ final class LocationSpoofer: ObservableObject {
         if let attrs = try? fileManager.attributesOfItem(atPath: url.path),
            let size = attrs[.size] as? Int64 {
             pairingFileSizeBytes = size
+        }
+    }
+
+    @discardableResult
+    func scanDocumentsFolderForPairingFile() -> Bool {
+        guard let docsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let files = try? fileManager.contentsOfDirectory(
+                at: docsURL,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+              ) else {
+            return false
+        }
+
+        let candidates = files.filter { url in
+            let ext = url.pathExtension.lowercased()
+            return ext == "mobiledevicepairing" || ext == "plist" || ext == "rppairing"
+        }
+
+        guard let match = candidates.first else { return false }
+        do {
+            try importPairingFile(from: match)
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -398,7 +668,9 @@ final class LocationSpoofer: ObservableObject {
             guard !data.isEmpty else {
                 throw LocationSpooferError.pairingImportFailed("Selected file is empty.")
             }
-            try data.write(to: pairingFileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+
+            let target = sourceURL.pathExtension.lowercased() == "rppairing" ? rpPairingFileURL : pairingFileURL
+            try data.write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
 
             AppConstants.sharedDefaults.set(sourceURL.lastPathComponent, forKey: AppConstants.StorageKey.pairingFileMetaName)
             AppConstants.sharedDefaults.set(Date(), forKey: AppConstants.StorageKey.pairingFileMetaDate)
@@ -417,32 +689,42 @@ final class LocationSpoofer: ObservableObject {
     func deletePairingFile() {
         bridge.disconnectOnly()
         try? fileManager.removeItem(at: pairingFileURL)
+        try? fileManager.removeItem(at: rpPairingFileURL)
         AppConstants.sharedDefaults.removeObject(forKey: AppConstants.StorageKey.pairingFileMetaName)
         AppConstants.sharedDefaults.removeObject(forKey: AppConstants.StorageKey.pairingFileMetaDate)
         isSpoofing = false
         spoofedCoordinate = nil
+        spoofStartedAt = nil
         refreshPairingFileState()
     }
 
-    // MARK: - On-Device 6-Digit PIN Remote Pairing (idevice pairable_host_accept)
+    // MARK: - On-Device 6-Digit PIN Remote Pairing (With Background Keep-Alive + Push Notification!)
 
     private final class PinCallbackBox {
         let onPin: (String) -> Void
         init(onPin: @escaping (String) -> Void) { self.onPin = onPin }
     }
 
+    func requestNotificationPermission() {
+        PairingNotifier.requestPermission()
+    }
+
     func startOnDeviceRemotePairing() {
         cancelOnDeviceRemotePairing()
+        PairingNotifier.requestPermission()
 
         isRemotePairingActive = true
         livePairingPIN = nil
         remotePairingError = nil
         remotePairingSucceeded = false
 
+        // Keep process & TCP socket alive while user navigates to iPhone Settings!
+        keepAlive.start()
+
         let cancelPtr = pairable_host_cancel_new()
         remotePairingCancelPtr = cancelPtr
 
-        let destPath = pairingFileURL.path
+        let destPath = rpPairingFileURL.path
         let box = PinCallbackBox { [weak self] rawPin in
             let digits = rawPin.filter(\.isNumber)
             let formatted: String
@@ -452,8 +734,13 @@ final class LocationSpoofer: ObservableObject {
             } else {
                 formatted = rawPin
             }
+
+            // Immediately push a local notification banner with the 6-digit PIN!
+            PairingNotifier.sendPinNotification(formattedPin: formatted)
+
             Task { @MainActor [weak self] in
                 self?.livePairingPIN = formatted
+                UIPasteboard.general.string = digits.isEmpty ? rawPin : digits
             }
         }
         let retainedCtx = Unmanaged.passRetained(box).toOpaque()
@@ -493,6 +780,7 @@ final class LocationSpoofer: ObservableObject {
                 idevice_error_free(errPtr)
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    self.keepAlive.stop()
                     self.releaseCancelToken()
                     self.isRemotePairingActive = false
                     if !msg.localizedCaseInsensitiveContains("CanceledByUser") {
@@ -513,6 +801,7 @@ final class LocationSpoofer: ObservableObject {
                     idevice_error_free(writeErr)
                     Task { @MainActor [weak self] in
                         guard let self else { return }
+                        self.keepAlive.stop()
                         self.releaseCancelToken()
                         self.isRemotePairingActive = false
                         self.remotePairingError = msg
@@ -520,10 +809,13 @@ final class LocationSpoofer: ObservableObject {
                     return
                 }
 
+                PairingNotifier.sendSuccessNotification()
+
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    self.keepAlive.stop()
                     self.releaseCancelToken()
-                    AppConstants.sharedDefaults.set("DoomGPS.mobiledevicepairing", forKey: AppConstants.StorageKey.pairingFileMetaName)
+                    AppConstants.sharedDefaults.set("DoomGPS.rppairing", forKey: AppConstants.StorageKey.pairingFileMetaName)
                     AppConstants.sharedDefaults.set(Date(), forKey: AppConstants.StorageKey.pairingFileMetaDate)
                     self.refreshPairingFileState()
                     self.isRemotePairingActive = false
@@ -531,6 +823,7 @@ final class LocationSpoofer: ObservableObject {
                 }
             } else {
                 Task { @MainActor [weak self] in
+                    self?.keepAlive.stop()
                     self?.releaseCancelToken()
                     self?.isRemotePairingActive = false
                 }
@@ -542,6 +835,7 @@ final class LocationSpoofer: ObservableObject {
         if let cancelPtr = remotePairingCancelPtr {
             pairable_host_cancel_signal(cancelPtr)
         }
+        keepAlive.stop()
         isRemotePairingActive = false
     }
 
@@ -562,22 +856,24 @@ final class LocationSpoofer: ObservableObject {
         }
 
         let ip = targetDeviceIP.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !ip.isEmpty else {
-            let err = LocationSpooferError.invalidDeviceIP(ip)
-            lastError = err.localizedDescription
-            throw err
-        }
-
         lastError = nil
         isBusy = true
         defer { isBusy = false }
+
+        var rpAddresses: [Data] = []
+        if hasRPPairingFile {
+            let discovery = RemotePairingDiscovery()
+            rpAddresses = await discovery.discoverAddresses(timeout: 3.5)
+        }
 
         do {
             try await bridge.setLocation(
                 latitude: lat,
                 longitude: lon,
-                pairingPath: pairingFileURL.path,
-                deviceIP: ip
+                lockdownPairingPath: hasLockdownPairingFile ? pairingFileURL.path : nil,
+                rpPairingPath: hasRPPairingFile ? rpPairingFileURL.path : nil,
+                deviceIP: ip,
+                discoveredRPAddresses: rpAddresses
             )
             isSpoofing = true
             if spoofStartedAt == nil {
@@ -596,6 +892,7 @@ final class LocationSpoofer: ObservableObject {
         guard hasPairingFile else {
             isSpoofing = false
             spoofedCoordinate = nil
+            spoofStartedAt = nil
             bridge.disconnectOnly()
             return
         }
@@ -605,10 +902,18 @@ final class LocationSpoofer: ObservableObject {
         isBusy = true
         defer { isBusy = false }
 
+        var rpAddresses: [Data] = []
+        if hasRPPairingFile {
+            let discovery = RemotePairingDiscovery()
+            rpAddresses = await discovery.discoverAddresses(timeout: 2.5)
+        }
+
         do {
             try await bridge.clearLocation(
-                pairingPath: pairingFileURL.path,
-                deviceIP: ip
+                lockdownPairingPath: hasLockdownPairingFile ? pairingFileURL.path : nil,
+                rpPairingPath: hasRPPairingFile ? rpPairingFileURL.path : nil,
+                deviceIP: ip,
+                discoveredRPAddresses: rpAddresses
             )
             isSpoofing = false
             spoofedCoordinate = nil
