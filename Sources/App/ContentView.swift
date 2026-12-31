@@ -17,7 +17,7 @@ enum DoomTab: Int, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .map: return "map.fill"
-        case .favorites: return "star.fill"
+        case .favorites: return "bookmark.fill"
         case .vpn: return "shield.lefthalf.filled"
         case .settings: return "gearshape.fill"
         }
@@ -33,9 +33,10 @@ enum DoomTab: Int, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - Main Screen with Floating Bottom Tab Dock
+// MARK: - Main Screen (Locanger PRO + iOS 26 Liquid Glass)
 
 struct ContentView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var l10n: LocalizationController
     @EnvironmentObject private var settings: AppSettingsStore
     @EnvironmentObject private var favoritesStore: FavoritesStore
@@ -46,23 +47,14 @@ struct ContentView: View {
     @State private var selectedCountry: CountryPreset = CountryPreset.presets[0]
     @State private var targetCoordinate: CLLocationCoordinate2D = CountryPreset.presets[0].coordinate
     @State private var mapRecenterToken = UUID()
-    @State private var selectedPlaceLabel: String = "London, United Kingdom"
+    @State private var selectedPlaceLabel: String = "بر دبي، دبي، الإمارات..."
 
-    // Search state
-    @State private var searchText = ""
-    @State private var searchResults: [MKMapItem] = []
-    @State private var isSearching = false
-    @State private var showSearchDropdown = false
-    @FocusState private var isSearchFocused: Bool
-
-    // Draggable bottom card state
-    @State private var isCardExpanded = true
-    @GestureState private var dragTranslation: CGFloat = 0
-
-    // Alerts & Importers
+    // Overlays & Sheets
+    @State private var showSearchSheet = false
+    @State private var showOnboardingSheet = false
+    @State private var showJoystick = false
     @State private var showSaveFavoriteAlert = false
     @State private var newFavoriteName = ""
-    @State private var showPairingImporter = false
     @State private var alertMessage: String?
     @State private var isPrimaryBusy = false
 
@@ -79,9 +71,9 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            DoomTheme.obsidian.ignoresSafeArea()
+            DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
 
-            // Active Tab Content
+            // Active Tab View
             Group {
                 switch activeTab {
                 case .map:
@@ -98,10 +90,10 @@ struct ContentView: View {
                             }
                         }
                     )
-                    .padding(.bottom, 82)
+                    .padding(.bottom, 86)
                 case .vpn:
                     WireGuardConfigView(initialCountry: selectedCountry, isEmbeddedInTab: true)
-                        .padding(.bottom, 82)
+                        .padding(.bottom, 86)
                 case .settings:
                     SettingsView(
                         selectedCountry: $selectedCountry,
@@ -110,28 +102,48 @@ struct ContentView: View {
                             withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
                                 activeTab = .vpn
                             }
+                        },
+                        onOpenOnboarding: {
+                            showOnboardingSheet = true
                         }
                     )
-                    .padding(.bottom, 82)
+                    .padding(.bottom, 86)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Persistent Sleek Floating Bottom Tab Bar
-            bottomTabDock
-                .padding(.horizontal, 14)
+            // Liquid Glass Bottom Navigation Capsule + Separate Circular Search Button
+            bottomLiquidDock
+                .padding(.horizontal, 16)
                 .padding(.bottom, 8)
         }
-        .background(DoomTheme.obsidian)
         .onAppear {
             restoreLastCountry()
         }
-        .fileImporter(
-            isPresented: $showPairingImporter,
-            allowedContentTypes: [.data, .propertyList, .xml, .item],
-            allowsMultipleSelection: false
-        ) { result in
-            handlePairingImport(result)
+        .sheet(isPresented: $showSearchSheet) {
+            SearchDestinationsSheet(
+                onSelectCoordinate: { title, coord, countryCode in
+                    targetCoordinate = coord
+                    selectedPlaceLabel = title
+                    if let code = countryCode,
+                       let preset = CountryPreset.presets.first(where: { $0.id == code }) {
+                        selectedCountry = preset
+                    }
+                    mapRecenterToken = UUID()
+                    showSearchSheet = false
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                        activeTab = .map
+                    }
+                }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .fullScreenCover(isPresented: $showOnboardingSheet) {
+            OnboardingView(
+                onComplete: { showOnboardingSheet = false },
+                isPresentedAsSheet: true
+            )
         }
         .alert(l10n.tr("favorites.add_title"), isPresented: $showSaveFavoriteAlert) {
             TextField(l10n.tr("favorites.name_placeholder"), text: $newFavoriteName)
@@ -140,13 +152,12 @@ struct ContentView: View {
                     name: newFavoriteName.isEmpty ? selectedPlaceLabel : newFavoriteName,
                     subtitle: formattedCoordinates(targetCoordinate),
                     coordinate: targetCoordinate,
-                    countryCode: selectedCountry.id
+                    countryCode: selectedCountry.id,
+                    category: .landmarks
                 )
                 newFavoriteName = ""
             }
-            Button(l10n.tr("common.cancel"), role: .cancel) {
-                newFavoriteName = ""
-            }
+            Button(l10n.tr("common.cancel"), role: .cancel) { newFavoriteName = "" }
         }
         .alert(l10n.tr("common.error"), isPresented: Binding(
             get: { alertMessage != nil },
@@ -158,14 +169,15 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Tab 1: Full-Screen Map & Control Deck
+    // MARK: - Tab 1: Full-Screen Edge-to-Edge Map
 
     private var mapTabContent: some View {
         ZStack {
-            // 1. Full-screen dark interactive MapKit canvas
-            InteractiveDarkMapView(
+            InteractiveMapCanvas(
                 selectedCoordinate: $targetCoordinate,
                 isSpoofingActive: locationSpoofer.isSpoofing,
+                mapStyle: settings.mapStyle,
+                appearance: settings.appearance,
                 recenterToken: mapRecenterToken,
                 onTapCoordinate: { coord in
                     handleManualCoordinatePick(coord)
@@ -173,576 +185,363 @@ struct ContentView: View {
             )
             .ignoresSafeArea()
 
-            // Subtle vignette top & bottom for glass contrast
-            VStack(spacing: 0) {
-                LinearGradient(
-                    colors: [DoomTheme.obsidian.opacity(0.75), Color.clear],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 150)
+            VStack(spacing: 12) {
+                // 1. Top Floating Liquid Glass Status Pill (Locanger exact style)
+                topLiquidStatusPill
+                    .padding(.top, 6)
 
                 Spacer()
 
-                LinearGradient(
-                    colors: [Color.clear, DoomTheme.obsidian.opacity(0.90)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 240)
-            }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+                // 2. Floating Side Map Buttons + Optional On-Screen Joystick
+                HStack(alignment: .bottom) {
+                    if showJoystick {
+                        VirtualJoystickPad(
+                            movementMode: settings.movementMode,
+                            onMoveDelta: { dLat, dLon in
+                                applyJoystickStep(dLat: dLat, dLon: dLon)
+                            }
+                        )
+                        .transition(.scale.combined(with: .opacity))
+                    }
 
-            // 2. Floating Map Controls
-            VStack(spacing: 8) {
-                topSearchBar
-                topStatusPill
-                liveTelemetryCountersBar
-
-                if showSearchDropdown && !searchResults.isEmpty {
-                    searchResultsOverlay
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-
-                Spacer()
-
-                HStack {
                     Spacer()
-                    floatingMapActions
+
+                    floatingCircularMapControls
                 }
 
-                bottomControlCard
+                // 3. Locanger-Style Liquid Glass Location Control Card
+                bottomLocationCard
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 6)
-            .padding(.bottom, 82)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 86)
         }
     }
 
-    // MARK: - Live Telemetry Counters ("عدادات")
+    // MARK: - Top Floating Liquid Glass Status Bar
 
-    private var liveTelemetryCountersBar: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+    private var topLiquidStatusPill: some View {
+        HStack(spacing: 10) {
+            // Live Status Dot + Title
             HStack(spacing: 8) {
-                counterChip(
-                    icon: "timer",
-                    title: l10n.tr("counter.session"),
-                    value: sessionDurationString(now: context.date),
-                    accent: isSessionActive ? DoomTheme.lime : DoomTheme.textSecondary
-                )
+                Circle()
+                    .fill(locationSpoofer.isSpoofing ? DoomTheme.lime : DoomTheme.secondaryText(colorScheme))
+                    .frame(width: 9, height: 9)
+                    .shadow(color: locationSpoofer.isSpoofing ? DoomTheme.lime.opacity(0.85) : .clear, radius: 5)
 
-                counterChip(
-                    icon: "location.north.line.fill",
-                    title: l10n.tr("counter.jumps"),
-                    value: "\(locationSpoofer.totalSpoofCount)",
-                    accent: DoomTheme.cyan
-                )
-
-                counterChip(
-                    icon: "shield.checkered",
-                    title: l10n.tr("counter.vpn_slots"),
-                    value: "\(favoritesStore.configuredCountryCount)/\(CountryPreset.presets.count)",
-                    accent: favoritesStore.configuredCountryCount > 0 ? DoomTheme.lime : DoomTheme.textSecondary
-                )
-
-                counterChip(
-                    icon: "star.fill",
-                    title: l10n.tr("counter.saved"),
-                    value: "\(favoritesStore.favorites.count)",
-                    accent: DoomTheme.amber
-                )
-            }
-        }
-    }
-
-    private func counterChip(icon: String, title: String, value: String, accent: Color) -> some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(accent)
-                Text(value)
-                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(DoomTheme.textPrimary)
+                Text(locationSpoofer.isSpoofing
+                     ? l10n.tr("status.spoofed_location")
+                     : l10n.tr("status.real_location"))
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(DoomTheme.primaryText(colorScheme))
                     .lineLimit(1)
+
+                if vpnManager.isConnected {
+                    Text(vpnManager.activeCountryCode ?? "VPN")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(DoomTheme.obsidian)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(DoomTheme.lime, in: Capsule())
+                }
             }
-            Text(title)
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(DoomTheme.textSecondary)
-                .lineLimit(1)
+
+            Spacer()
+
+            // Pair / Connected Pill Button
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showOnboardingSheet = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: locationSpoofer.hasPairingFile ? "antenna.radiowaves.left.and.right" : "dot.radiowaves.left.and.right")
+                        .font(.system(size: 12, weight: .bold))
+                    Text(locationSpoofer.hasPairingFile ? l10n.tr("status.paired_badge") : l10n.tr("status.pair_badge"))
+                        .font(.system(size: 13, weight: .bold))
+                }
+                .foregroundStyle(locationSpoofer.hasPairingFile ? DoomTheme.limeDeep : Color(hex: 0xD97706))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    (locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber).opacity(0.18),
+                    in: Capsule()
+                )
+            }
+            .buttonStyle(.plain)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-        .padding(.horizontal, 4)
-        .doomGlassCard(cornerRadius: 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .doomGlassCard(cornerRadius: 999)
     }
 
-    private func sessionDurationString(now: Date) -> String {
-        guard let start = locationSpoofer.spoofStartedAt, locationSpoofer.isSpoofing else {
-            return "00:00"
+    // MARK: - 3 Circular Glass Side Buttons (Joystick / Map Style / Recenter)
+
+    private var floatingCircularMapControls: some View {
+        VStack(spacing: 10) {
+            circularGlassButton(
+                icon: "dpad.fill",
+                isHighlighted: showJoystick
+            ) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
+                    showJoystick.toggle()
+                    if showJoystick && settings.movementMode == .fixed {
+                        settings.movementMode = .walk
+                    }
+                }
+            }
+
+            circularGlassButton(
+                icon: settings.mapStyle.icon,
+                isHighlighted: settings.mapStyle != .standard
+            ) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                let styles = DoomMapStyle.allCases
+                if let idx = styles.firstIndex(of: settings.mapStyle) {
+                    settings.mapStyle = styles[(idx + 1) % styles.count]
+                }
+            }
+
+            circularGlassButton(
+                icon: "location.fill",
+                isHighlighted: false
+            ) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                mapRecenterToken = UUID()
+            }
         }
-        let elapsed = max(0, Int(now.timeIntervalSince(start)))
-        let hours = elapsed / 3600
-        let mins = (elapsed % 3600) / 60
-        let secs = elapsed % 60
-        if hours > 0 {
-            return String(format: "%02d:%02d:%02d", hours, mins, secs)
-        }
-        return String(format: "%02d:%02d", mins, secs)
     }
 
-    // MARK: - Floating Bottom 4-Tab Dock
+    private func circularGlassButton(
+        icon: String,
+        isHighlighted: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(isHighlighted ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
+                .frame(width: 46, height: 46)
+                .background {
+                    if isHighlighted {
+                        Circle().fill(DoomTheme.lime)
+                    } else {
+                        Circle()
+                            .fill(.ultraThinMaterial)
+                            .overlay {
+                                Circle().fill(
+                                    colorScheme == .dark
+                                        ? Color(hex: 0x101722).opacity(0.6)
+                                        : Color.white.opacity(0.65)
+                                )
+                            }
+                    }
+                }
+                .overlay {
+                    Circle().strokeBorder(DoomTheme.glassBorder(colorScheme), lineWidth: 1)
+                }
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 10, x: 0, y: 5)
+        }
+        .buttonStyle(.plain)
+    }
 
-    private var bottomTabDock: some View {
-        HStack(spacing: 6) {
-            ForEach(DoomTab.allCases) { tab in
-                let isSelected = activeTab == tab
+    // MARK: - Bottom Liquid Glass Location Card (Locanger Exact Layout)
+
+    private var bottomLocationCard: some View {
+        VStack(spacing: 14) {
+            // Header Row: Pin Icon + Place Name & Accuracy + Favorite Star
+            HStack(spacing: 12) {
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(DoomTheme.limeDeep)
+                    .frame(width: 42, height: 42)
+                    .background(DoomTheme.lime.opacity(0.20), in: Circle())
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(selectedPlaceLabel)
+                        .font(.system(size: 17, weight: .heavy))
+                        .foregroundStyle(DoomTheme.primaryText(colorScheme))
+                        .lineLimit(1)
+
+                    Text("\(l10n.tr(settings.movementMode.subtitleKey)) • \(l10n.tr("map.accuracy_label", Int(settings.gpsAccuracyMeters)))")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                        activeTab = tab
-                    }
+                    newFavoriteName = selectedPlaceLabel
+                    showSaveFavoriteAlert = true
                 } label: {
-                    VStack(spacing: 4) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: 17, weight: isSelected ? .bold : .semibold))
-                                .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.textSecondary)
-
-                            if tab == .settings && !locationSpoofer.hasPairingFile {
-                                Circle()
-                                    .fill(DoomTheme.amber)
-                                    .frame(width: 7, height: 7)
-                                    .offset(x: 4, y: -2)
-                            }
-                        }
-
-                        Text(l10n.tr(tab.titleKey))
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.textSecondary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(DoomTheme.lime)
-                                .shadow(color: DoomTheme.lime.opacity(0.45), radius: 10, x: 0, y: 3)
-                        }
-                    }
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(DoomTheme.amber)
+                        .frame(width: 38, height: 38)
+                        .background(DoomTheme.amber.opacity(0.18), in: Circle())
                 }
                 .buttonStyle(.plain)
             }
-        }
-        .padding(6)
-        .doomGlassCard(cornerRadius: 22, borderColor: Color.white.opacity(0.14))
-    }
 
-    // MARK: - Top Floating Search Bar
-
-    private var topSearchBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: isSearching ? "hourglass" : "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(DoomTheme.lime)
-
-                TextField(l10n.tr("search.placeholder"), text: $searchText)
-                    .font(.system(size: 14.5, weight: .medium))
-                    .foregroundStyle(DoomTheme.textPrimary)
-                    .focused($isSearchFocused)
-                    .submitLabel(.search)
-                    .onSubmit { performSearch() }
-                    .onChange(of: searchText) { newValue in
-                        if newValue.trimmingCharacters(in: .whitespaces).isEmpty {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                searchResults = []
-                                showSearchDropdown = false
-                            }
-                        } else if newValue.count >= 2 {
-                            performSearch()
-                        }
-                    }
-
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                        searchResults = []
-                        showSearchDropdown = false
-                        isSearchFocused = false
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(DoomTheme.textSecondary)
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .doomGlassCard(cornerRadius: 16)
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                showPairingImporter = true
-            } label: {
-                Image(systemName: locationSpoofer.hasPairingFile ? "key.fill" : "doc.badge.plus")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber)
-                    .frame(width: 44, height: 44)
-                    .doomGlassCard(cornerRadius: 16)
-            }
-            .accessibilityLabel(l10n.tr("action.import_pairing"))
-        }
-    }
-
-    // MARK: - Top Live Status Pill
-
-    private var topStatusPill: some View {
-        HStack(spacing: 10) {
-            statusSegment(
-                value: vpnStatusLabel,
-                dotColor: vpnStatusColor
-            )
-            dividerDot
-            statusSegment(
-                value: locationSpoofer.isSpoofing ? l10n.tr("status.gps_active") : l10n.tr("status.gps_real"),
-                dotColor: locationSpoofer.isSpoofing ? DoomTheme.lime : DoomTheme.textSecondary
-            )
-            dividerDot
-            statusSegment(
-                value: locationSpoofer.hasPairingFile ? l10n.tr("common.loaded") : l10n.tr("common.missing"),
-                dotColor: locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber
-            )
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .doomGlassCard(
-            cornerRadius: 999,
-            borderColor: isSessionActive ? DoomTheme.borderActive : DoomTheme.borderSubtle
-        )
-    }
-
-    private func statusSegment(value: String, dotColor: Color) -> some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(dotColor)
-                .frame(width: 7, height: 7)
-                .shadow(color: dotColor.opacity(0.8), radius: 4)
-
-            Text(value)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(DoomTheme.textPrimary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var dividerDot: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.12))
-            .frame(width: 1, height: 13)
-    }
-
-    private var vpnStatusLabel: String {
-        switch vpnManager.status {
-        case .connected:
-            if let ip = vpnManager.publicIP {
-                if let code = vpnManager.activeCountryCode,
-                   let preset = CountryPreset.presets.first(where: { $0.id == code }) {
-                    return "\(preset.flag) \(ip)"
-                }
-                return ip
-            }
-            if let code = vpnManager.activeCountryCode,
-               let preset = CountryPreset.presets.first(where: { $0.id == code }) {
-                return "\(preset.flag) \(code)"
-            }
-            return l10n.tr("status.vpn_connected")
-        case .connecting, .reasserting:
-            return l10n.tr("status.vpn_connecting")
-        default:
-            return l10n.tr("status.vpn_disconnected")
-        }
-    }
-
-    private var vpnStatusColor: Color {
-        switch vpnManager.status {
-        case .connected: return DoomTheme.lime
-        case .connecting, .reasserting: return DoomTheme.amber
-        default: return DoomTheme.textSecondary
-        }
-    }
-
-    // MARK: - Search Dropdown
-
-    private var searchResultsOverlay: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(searchResults.prefix(6).enumerated()), id: \.offset) { idx, item in
-                    Button {
-                        selectSearchResult(item)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "mappin.circle.fill")
-                                .font(.system(size: 18))
-                                .foregroundStyle(DoomTheme.lime)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? "")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(DoomTheme.textPrimary)
-                                    .lineLimit(1)
-
-                                if let subtitle = formatPlacemark(item.placemark), !subtitle.isEmpty {
-                                    Text(subtitle)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(DoomTheme.textSecondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            Spacer()
-                            Image(systemName: "arrow.up.forward")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(DoomTheme.textSecondary)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                    }
-
-                    if idx < min(searchResults.count, 6) - 1 {
-                        Divider().background(Color.white.opacity(0.08))
-                    }
-                }
-            }
-        }
-        .frame(maxHeight: 220)
-        .doomGlassCard(cornerRadius: 18)
-    }
-
-    // MARK: - Floating Right Map Actions
-
-    private var floatingMapActions: some View {
-        VStack(spacing: 8) {
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                newFavoriteName = selectedPlaceLabel
-                showSaveFavoriteAlert = true
-            } label: {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(DoomTheme.amber)
-                    .frame(width: 42, height: 42)
-                    .doomGlassCard(cornerRadius: 13)
-            }
-            .accessibilityLabel(l10n.tr("action.save_favorite"))
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                mapRecenterToken = UUID()
-            } label: {
-                Image(systemName: "scope")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(DoomTheme.lime)
-                    .frame(width: 42, height: 42)
-                    .doomGlassCard(cornerRadius: 13)
-            }
-            .accessibilityLabel(l10n.tr("action.recenter"))
-        }
-    }
-
-    // MARK: - Bottom Draggable Control Card
-
-    private var bottomControlCard: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 8) {
-                Capsule()
-                    .fill(Color.white.opacity(0.25))
-                    .frame(width: 40, height: 4)
-                    .padding(.top, 2)
-
-                HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(selectedPlaceLabel)
-                            .font(.system(size: 15.5, weight: .bold))
-                            .foregroundStyle(DoomTheme.textPrimary)
-                            .lineLimit(1)
-                        Text(formattedCoordinates(targetCoordinate))
-                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(DoomTheme.lime)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            cycleOperationMode()
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: settings.operationMode.symbolName)
-                                .font(.system(size: 11, weight: .bold))
-                            Text(shortModeLabel)
-                                .font(.system(size: 11, weight: .bold))
-                        }
-                        .foregroundStyle(DoomTheme.obsidian)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(DoomTheme.lime, in: Capsule())
-                    }
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                    isCardExpanded.toggle()
-                }
-            }
-
-            if isCardExpanded {
-                countryCarousel
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-
-            primaryToggleButton
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .doomGlassCard(
-            cornerRadius: 24,
-            borderColor: isSessionActive ? DoomTheme.borderActive : DoomTheme.borderSubtle,
-            lineWidth: isSessionActive ? 1.4 : 1
-        )
-        .offset(y: max(-16, min(36, dragTranslation * 0.25)))
-        .gesture(
-            DragGesture(minimumDistance: 12)
-                .updating($dragTranslation) { value, state, _ in
-                    state = value.translation.height
-                }
-                .onEnded { value in
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                        if value.translation.height > 40 {
-                            isCardExpanded = false
-                        } else if value.translation.height < -30 {
-                            isCardExpanded = true
-                        }
-                    }
-                }
-        )
-    }
-
-    private var shortModeLabel: String {
-        switch settings.operationMode {
-        case .combined: return "VPN + GPS"
-        case .gpsOnly: return "GPS"
-        case .vpnOnly: return "VPN"
-        }
-    }
-
-    // MARK: - Country Carousel
-
-    private var countryCarousel: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 9) {
-                ForEach(CountryPreset.presets) { country in
-                    let isSelected = country.id == selectedCountry.id
-                    let hasWG = favoritesStore.hasConfig(for: country.id)
-
+            // 5 Movement Mode Pills Row (Fixed / Walk / Bike / Car / Flight)
+            HStack(spacing: 6) {
+                ForEach(MovementMode.allCases) { mode in
+                    let isSelected = settings.movementMode == mode
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        selectCountry(country)
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                            settings.movementMode = mode
+                            if mode != .fixed { showJoystick = true }
+                        }
                     } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 6) {
-                                Text(country.flag)
-                                    .font(.system(size: 19))
-                                Spacer()
-                                Circle()
-                                    .fill(hasWG ? DoomTheme.lime : Color.white.opacity(0.18))
-                                    .frame(width: 7, height: 7)
-                                    .shadow(color: hasWG ? DoomTheme.lime.opacity(0.7) : .clear, radius: 3)
-                            }
-
-                            Text(country.city(isArabic: l10n.isArabic))
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundStyle(DoomTheme.textPrimary)
+                        HStack(spacing: 4) {
+                            Image(systemName: mode.icon)
+                                .font(.system(size: 11, weight: .bold))
+                            Text(l10n.tr(mode.titleKey))
+                                .font(.system(size: 11.5, weight: .bold))
                                 .lineLimit(1)
-
-                            Text(hasWG ? l10n.tr("countries.wg_ready") : l10n.tr("countries.gps_only"))
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(hasWG ? DoomTheme.lime : DoomTheme.textSecondary)
                         }
-                        .padding(10)
-                        .frame(width: 98, alignment: .leading)
+                        .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .padding(.horizontal, 4)
                         .background {
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(isSelected ? DoomTheme.lime.opacity(0.14) : DoomTheme.elevatedSlate.opacity(0.75))
-                        }
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .strokeBorder(
-                                    isSelected ? DoomTheme.lime : Color.white.opacity(0.08),
-                                    lineWidth: isSelected ? 1.5 : 1
+                            if isSelected {
+                                Capsule().fill(DoomTheme.lime)
+                            } else {
+                                Capsule().fill(
+                                    colorScheme == .dark
+                                        ? Color.white.opacity(0.08)
+                                        : Color.black.opacity(0.06)
                                 )
+                            }
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.vertical, 1)
-        }
-    }
 
-    // MARK: - Primary Glowing Toggle Button
+            // Full-Width Vibrant Lime Primary Pill Button
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                Task { await handlePrimaryToggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    if isPrimaryBusy || locationSpoofer.isBusy || vpnManager.isTransitioning {
+                        ProgressView()
+                            .tint(isSessionActive ? .white : DoomTheme.obsidian)
+                    } else {
+                        Image(systemName: isSessionActive ? "stop.circle.fill" : "pin.fill")
+                            .font(.system(size: 16, weight: .bold))
+                    }
 
-    private var primaryToggleButton: some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            Task { await handlePrimaryToggle() }
-        } label: {
-            HStack(spacing: 10) {
-                if isPrimaryBusy || locationSpoofer.isBusy || vpnManager.isTransitioning {
-                    ProgressView()
-                        .tint(isSessionActive ? .white : DoomTheme.obsidian)
-                } else {
-                    Image(systemName: isSessionActive ? "stop.circle.fill" : "bolt.fill")
-                        .font(.system(size: 17, weight: .bold))
+                    Text(primaryButtonTitle)
+                        .font(.system(size: 16.5, weight: .heavy))
                 }
-
-                Text(primaryButtonTitle)
-                    .font(.system(size: 15.5, weight: .heavy))
+                .foregroundStyle(isSessionActive ? Color.white : DoomTheme.obsidian)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background {
+                    Capsule()
+                        .fill(isSessionActive ? DoomTheme.stopButtonGradient : DoomTheme.limeButtonGradient)
+                }
+                .shadow(
+                    color: (isSessionActive ? DoomTheme.coral : DoomTheme.lime).opacity(0.42),
+                    radius: 14,
+                    x: 0,
+                    y: 6
+                )
             }
-            .foregroundStyle(isSessionActive ? Color.white : DoomTheme.obsidian)
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(isSessionActive ? DoomTheme.stopButtonGradient : DoomTheme.limeButtonGradient)
-            }
-            .shadow(
-                color: (isSessionActive ? DoomTheme.coral : DoomTheme.lime).opacity(0.42),
-                radius: 14,
-                x: 0,
-                y: 5
-            )
+            .disabled(isPrimaryBusy)
         }
-        .disabled(isPrimaryBusy)
-        .scaleEffect(isPrimaryBusy ? 0.98 : 1.0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isSessionActive)
+        .padding(16)
+        .doomGlassCard(
+            cornerRadius: 28,
+            borderColor: isSessionActive ? DoomTheme.lime.opacity(0.65) : nil,
+            lineWidth: isSessionActive ? 1.4 : 1
+        )
     }
 
     private var primaryButtonTitle: String {
-        if isPrimaryBusy {
-            return l10n.tr("action.connecting")
-        }
-        if isSessionActive {
-            return l10n.tr("action.stop_restore")
-        }
+        if isPrimaryBusy { return l10n.tr("action.connecting") }
+        if isSessionActive { return l10n.tr("action.stop_restore") }
         switch settings.operationMode {
-        case .combined: return l10n.tr("action.start_combined")
-        case .gpsOnly: return l10n.tr("action.start_gps")
+        case .combined: return l10n.tr("action.set_location_vpn")
+        case .gpsOnly: return l10n.tr("action.set_location")
         case .vpnOnly: return l10n.tr("action.start_vpn")
+        }
+    }
+
+    // MARK: - Bottom Liquid Glass Floating Tab Capsule + Circular Search Button
+
+    private var bottomLiquidDock: some View {
+        HStack(spacing: 10) {
+            // Main Capsule with 4 Tabs
+            HStack(spacing: 4) {
+                ForEach(DoomTab.allCases) { tab in
+                    let isSelected = activeTab == tab
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                            activeTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(isSelected ? DoomTheme.lime : DoomTheme.primaryText(colorScheme))
+
+                            Text(l10n.tr(tab.titleKey))
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(isSelected ? DoomTheme.lime : DoomTheme.secondaryText(colorScheme))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(
+                                        colorScheme == .dark
+                                            ? Color.white.opacity(0.10)
+                                            : Color.black.opacity(0.07)
+                                    )
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(5)
+            .doomGlassCard(cornerRadius: 999)
+
+            // Separate Circular Liquid Glass Search Button (exact Locanger style!)
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showSearchSheet = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(DoomTheme.primaryText(colorScheme))
+                    .frame(width: 58, height: 58)
+                    .background {
+                        Circle()
+                            .fill(.ultraThinMaterial)
+                            .overlay {
+                                Circle().fill(
+                                    colorScheme == .dark
+                                        ? Color(hex: 0x101722).opacity(0.62)
+                                        : Color.white.opacity(0.62)
+                                )
+                            }
+                    }
+                    .overlay {
+                        Circle().strokeBorder(DoomTheme.glassBorder(colorScheme), lineWidth: 1)
+                    }
+                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14), radius: 16, x: 0, y: 8)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -760,7 +559,7 @@ struct ContentView: View {
     private func selectCountry(_ country: CountryPreset) {
         selectedCountry = country
         targetCoordinate = country.coordinate
-        selectedPlaceLabel = "\(country.flag) \(country.city(isArabic: l10n.isArabic)), \(country.name(isArabic: l10n.isArabic))"
+        selectedPlaceLabel = "\(country.city(isArabic: l10n.isArabic))، \(country.name(isArabic: l10n.isArabic))"
         mapRecenterToken = UUID()
         AppConstants.sharedDefaults.set(country.id, forKey: AppConstants.StorageKey.lastCountryCode)
     }
@@ -779,13 +578,11 @@ struct ContentView: View {
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         targetCoordinate = coord
         selectedPlaceLabel = formattedCoordinates(coord)
-        isSearchFocused = false
-        showSearchDropdown = false
 
         let location = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
         CLGeocoder().reverseGeocodeLocation(location) { placemarks, _ in
             guard let place = placemarks?.first else { return }
-            let parts = [place.locality, place.country].compactMap { $0 }
+            let parts = [place.subLocality, place.locality, place.country].compactMap { $0 }
             if !parts.isEmpty {
                 DispatchQueue.main.async {
                     selectedPlaceLabel = parts.joined(separator: ", ")
@@ -794,10 +591,19 @@ struct ContentView: View {
         }
     }
 
-    private func cycleOperationMode() {
-        let all = OperationMode.allCases
-        guard let idx = all.firstIndex(of: settings.operationMode) else { return }
-        settings.operationMode = all[(idx + 1) % all.count]
+    private func applyJoystickStep(dLat: Double, dLon: Double) {
+        var nextLat = max(-89.9, min(89.9, targetCoordinate.latitude + dLat))
+        var nextLon = max(-179.9, min(179.9, targetCoordinate.longitude + dLon))
+        if settings.smartRandomDrift {
+            nextLat += Double.random(in: -0.000012...0.000012)
+            nextLon += Double.random(in: -0.000012...0.000012)
+        }
+        targetCoordinate = CLLocationCoordinate2D(latitude: nextLat, longitude: nextLon)
+        if locationSpoofer.isSpoofing {
+            Task {
+                try? await locationSpoofer.setLocation(lat: nextLat, lon: nextLon)
+            }
+        }
     }
 
     private func handlePrimaryToggle() async {
@@ -805,24 +611,44 @@ struct ContentView: View {
         defer { isPrimaryBusy = false }
 
         if isSessionActive {
-            if vpnManager.isActiveOrConnecting {
-                vpnManager.disconnect()
-            }
+            if vpnManager.isActiveOrConnecting { vpnManager.disconnect() }
             if locationSpoofer.isSpoofing {
-                do {
-                    try await locationSpoofer.clearLocation()
-                } catch {
-                    alertMessage = error.localizedDescription
-                }
+                do { try await locationSpoofer.clearLocation() }
+                catch { alertMessage = error.localizedDescription }
             }
             return
         }
 
+        var spoofLat = targetCoordinate.latitude
+        var spoofLon = targetCoordinate.longitude
+        if settings.smartRandomDrift {
+            spoofLat += Double.random(in: -0.00002...0.00002)
+            spoofLon += Double.random(in: -0.00002...0.00002)
+        }
+
         switch settings.operationMode {
         case .gpsOnly:
-            await startGPSOnly()
+            guard locationSpoofer.hasPairingFile else {
+                alertMessage = l10n.tr("error.no_pairing")
+                return
+            }
+            do { try await locationSpoofer.setLocation(lat: spoofLat, lon: spoofLon) }
+            catch { alertMessage = error.localizedDescription }
+
         case .vpnOnly:
-            await startVPNOnly()
+            guard let wgConfig = favoritesStore.config(for: selectedCountry.id) else {
+                alertMessage = l10n.tr("error.no_wg_config", selectedCountry.name(isArabic: l10n.isArabic))
+                return
+            }
+            do {
+                try await vpnManager.connect(
+                    configText: wgConfig,
+                    country: selectedCountry,
+                    excludeLocalLoopback: settings.excludeLocalLoopback,
+                    customDeviceIP: locationSpoofer.targetDeviceIP
+                )
+            } catch { alertMessage = error.localizedDescription }
+
         case .combined:
             guard locationSpoofer.hasPairingFile else {
                 alertMessage = l10n.tr("error.no_pairing")
@@ -833,105 +659,15 @@ struct ContentView: View {
                 return
             }
             do {
-                try await locationSpoofer.setLocation(
-                    lat: targetCoordinate.latitude,
-                    lon: targetCoordinate.longitude
-                )
+                try await locationSpoofer.setLocation(lat: spoofLat, lon: spoofLon)
                 try await vpnManager.connect(
                     configText: wgConfig,
                     country: selectedCountry,
                     excludeLocalLoopback: settings.excludeLocalLoopback,
                     customDeviceIP: locationSpoofer.targetDeviceIP
                 )
-            } catch {
-                alertMessage = error.localizedDescription
-            }
+            } catch { alertMessage = error.localizedDescription }
         }
-    }
-
-    private func startGPSOnly() async {
-        guard locationSpoofer.hasPairingFile else {
-            alertMessage = l10n.tr("error.no_pairing")
-            return
-        }
-        do {
-            try await locationSpoofer.setLocation(
-                lat: targetCoordinate.latitude,
-                lon: targetCoordinate.longitude
-            )
-        } catch {
-            alertMessage = error.localizedDescription
-        }
-    }
-
-    private func startVPNOnly() async {
-        guard let wgConfig = favoritesStore.config(for: selectedCountry.id) else {
-            alertMessage = l10n.tr("error.no_wg_config", selectedCountry.name(isArabic: l10n.isArabic))
-            return
-        }
-        do {
-            try await vpnManager.connect(
-                configText: wgConfig,
-                country: selectedCountry,
-                excludeLocalLoopback: settings.excludeLocalLoopback,
-                customDeviceIP: locationSpoofer.targetDeviceIP
-            )
-        } catch {
-            alertMessage = error.localizedDescription
-        }
-    }
-
-    private func handlePairingImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            do {
-                try locationSpoofer.importPairingFile(from: url)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-            } catch {
-                alertMessage = error.localizedDescription
-            }
-        case .failure(let error):
-            alertMessage = error.localizedDescription
-        }
-    }
-
-    private func performSearch() {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return }
-
-        isSearching = true
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = query
-
-        let search = MKLocalSearch(request: request)
-        search.start { response, _ in
-            DispatchQueue.main.async {
-                self.isSearching = false
-                self.searchResults = response?.mapItems ?? []
-                withAnimation(.easeOut(duration: 0.2)) {
-                    self.showSearchDropdown = !self.searchResults.isEmpty
-                }
-            }
-        }
-    }
-
-    private func selectSearchResult(_ item: MKMapItem) {
-        let coord = item.placemark.coordinate
-        targetCoordinate = coord
-        selectedPlaceLabel = item.name ?? formatPlacemark(item.placemark) ?? formattedCoordinates(coord)
-        searchText = selectedPlaceLabel
-        showSearchDropdown = false
-        isSearchFocused = false
-        mapRecenterToken = UUID()
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    }
-
-    private func formatPlacemark(_ placemark: MKPlacemark) -> String? {
-        [placemark.locality, placemark.administrativeArea, placemark.country]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
     }
 
     private func formattedCoordinates(_ coord: CLLocationCoordinate2D) -> String {
@@ -939,9 +675,262 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Tab 2: Dedicated Favorites Tab (with Manual Coordinates Entry)
+// MARK: - On-Screen Virtual Joystick Pad
+
+private struct VirtualJoystickPad: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let movementMode: MovementMode
+    let onMoveDelta: (Double, Double) -> Void
+
+    @State private var knobOffset: CGSize = .zero
+    @State private var moveTimer: Timer?
+
+    private let maxRadius: CGFloat = 34
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    Circle().fill(
+                        colorScheme == .dark ? Color(hex: 0x101722).opacity(0.68) : Color.white.opacity(0.7)
+                    )
+                }
+                .overlay {
+                    Circle().strokeBorder(DoomTheme.lime.opacity(0.55), lineWidth: 1.5)
+                }
+                .frame(width: 108, height: 108)
+
+            // Directional tick markers
+            VStack {
+                Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold))
+                Spacer()
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+            .frame(height: 86)
+
+            HStack {
+                Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+            .frame(width: 86)
+
+            Circle()
+                .fill(DoomTheme.limeButtonGradient)
+                .frame(width: 40, height: 40)
+                .shadow(color: DoomTheme.lime.opacity(0.55), radius: 8)
+                .offset(knobOffset)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            let dist = hypot(dx, dy)
+                            if dist <= maxRadius {
+                                knobOffset = CGSize(width: dx, height: dy)
+                            } else {
+                                let scale = maxRadius / dist
+                                knobOffset = CGSize(width: dx * scale, height: dy * scale)
+                            }
+                            startTimerIfNeeded()
+                        }
+                        .onEnded { _ in
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
+                                knobOffset = .zero
+                            }
+                            stopTimer()
+                        }
+                )
+        }
+        .onDisappear { stopTimer() }
+    }
+
+    private func startTimerIfNeeded() {
+        guard moveTimer == nil else { return }
+        moveTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
+            let nx = Double(knobOffset.width / maxRadius)
+            let ny = Double(-knobOffset.height / maxRadius)
+            guard abs(nx) > 0.08 || abs(ny) > 0.08 else { return }
+            let speed = max(movementMode.metersPerSecond, 2.0) * 0.25
+            let dLat = (ny * speed) / 111_111.0
+            let dLon = (nx * speed) / 111_111.0
+            onMoveDelta(dLat, dLon)
+        }
+    }
+
+    private func stopTimer() {
+        moveTimer?.invalidate()
+        moveTimer = nil
+    }
+}
+
+// MARK: - Search & Popular World Destinations Sheet (Locanger Video 2 Exact Style)
+
+private struct SearchDestinationsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var l10n: LocalizationController
+
+    let onSelectCoordinate: (String, CLLocationCoordinate2D, String?) -> Void
+
+    @State private var query = ""
+    @State private var searchResults: [MKMapItem] = []
+    @State private var isSearching = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    // Search Input Bar
+                    HStack(spacing: 10) {
+                        Image(systemName: isSearching ? "hourglass" : "magnifyingglass")
+                            .foregroundStyle(DoomTheme.lime)
+                        TextField(l10n.tr("search.placeholder"), text: $query)
+                            .foregroundStyle(DoomTheme.primaryText(colorScheme))
+                            .submitLabel(.search)
+                            .onSubmit { runSearch() }
+                            .onChange(of: query) { newValue in
+                                if newValue.trimmingCharacters(in: .whitespaces).isEmpty {
+                                    searchResults = []
+                                } else if newValue.count >= 2 {
+                                    runSearch()
+                                }
+                            }
+                        if !query.isEmpty {
+                            Button {
+                                query = ""
+                                searchResults = []
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(DoomTheme.elevatedBackground(colorScheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 10)
+
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            if !searchResults.isEmpty {
+                                ForEach(Array(searchResults.prefix(10).enumerated()), id: \.offset) { _, item in
+                                    Button {
+                                        let name = item.name ?? formatPlacemark(item.placemark)
+                                        onSelectCoordinate(name, item.placemark.coordinate, item.placemark.isoCountryCode)
+                                    } label: {
+                                        destinationRow(
+                                            icon: "mappin.circle.fill",
+                                            title: item.name ?? "",
+                                            subtitle: formatPlacemark(item.placemark)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            } else {
+                                Text(l10n.tr("search.popular_title"))
+                                    .font(.system(size: 13.5, weight: .bold))
+                                    .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                                    .padding(.horizontal, 4)
+                                    .padding(.top, 4)
+
+                                ForEach(PopularLandmark.items) { lm in
+                                    Button {
+                                        onSelectCoordinate(lm.title(isArabic: l10n.isArabic), lm.coordinate, lm.countryCode)
+                                    } label: {
+                                        destinationRow(
+                                            icon: lm.icon,
+                                            title: lm.title(isArabic: l10n.isArabic),
+                                            subtitle: lm.subtitle(isArabic: l10n.isArabic)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
+                    }
+                }
+            }
+            .navigationTitle(l10n.tr("search.popular_title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(l10n.tr("common.close")) { dismiss() }
+                        .foregroundStyle(DoomTheme.lime)
+                }
+            }
+        }
+    }
+
+    private func destinationRow(icon: String, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(DoomTheme.lime)
+                .frame(width: 40, height: 40)
+                .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 15.5, weight: .bold))
+                    .foregroundStyle(DoomTheme.primaryText(colorScheme))
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            HStack(spacing: 4) {
+                Text(l10n.tr("search.teleport"))
+                    .font(.system(size: 13, weight: .bold))
+                Image(systemName: l10n.isArabic ? "chevron.left" : "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            .foregroundStyle(DoomTheme.lime)
+        }
+        .padding(12)
+        .background(DoomTheme.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.4), lineWidth: 1)
+        }
+    }
+
+    private func runSearch() {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        isSearching = true
+        let req = MKLocalSearch.Request()
+        req.naturalLanguageQuery = q
+        MKLocalSearch(request: req).start { resp, _ in
+            DispatchQueue.main.async {
+                isSearching = false
+                searchResults = resp?.mapItems ?? []
+            }
+        }
+    }
+
+    private func formatPlacemark(_ pm: MKPlacemark) -> String {
+        [pm.locality, pm.administrativeArea, pm.country].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+// MARK: - Tab 2: Favorites Tab (Locanger Exact Filter Chips + Teleport Cards)
 
 private struct FavoritesTabView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var l10n: LocalizationController
     @EnvironmentObject private var favoritesStore: FavoritesStore
 
@@ -950,127 +939,155 @@ private struct FavoritesTabView: View {
     let currentCountryCode: String
     let onSelect: (FavoriteLocation) -> Void
 
+    @State private var selectedCategory: FavoriteCategory = .all
     @State private var showAddManualSheet = false
     @State private var manualName = ""
     @State private var manualLat = ""
     @State private var manualLon = ""
+    @State private var manualCategory: FavoriteCategory = .landmarks
+
+    private var filteredFavorites: [FavoriteLocation] {
+        if selectedCategory == .all { return favoritesStore.favorites }
+        return favoritesStore.favorites.filter { $0.category == selectedCategory }
+    }
 
     var body: some View {
         NavigationStack {
             ZStack {
-                DoomTheme.obsidian.ignoresSafeArea()
+                DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
 
                 VStack(spacing: 14) {
-                    // Quick Save Current Map Pin Banner
-                    Button {
-                        favoritesStore.addFavorite(
-                            name: currentPlaceLabel,
-                            subtitle: String(format: "%.5f°, %.5f°", currentCoordinate.latitude, currentCoordinate.longitude),
-                            coordinate: currentCoordinate,
-                            countryCode: currentCountryCode
-                        )
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "mappin.and.ellipse")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(DoomTheme.obsidian)
-                                .frame(width: 38, height: 38)
-                                .background(DoomTheme.lime, in: RoundedRectangle(cornerRadius: 12))
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(l10n.tr("action.save_favorite"))
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(DoomTheme.textPrimary)
-                                Text(currentPlaceLabel)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(DoomTheme.textSecondary)
-                                    .lineLimit(1)
+                    // Category Filter Pills Row
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(FavoriteCategory.allCases) { cat in
+                                let active = selectedCategory == cat
+                                Button {
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                                        selectedCategory = cat
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: cat.icon)
+                                            .font(.system(size: 12, weight: .bold))
+                                        Text(l10n.tr(cat.titleKey))
+                                            .font(.system(size: 13, weight: .bold))
+                                    }
+                                    .foregroundStyle(active ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 9)
+                                    .background(
+                                        active ? DoomTheme.lime : DoomTheme.elevatedBackground(colorScheme),
+                                        in: Capsule()
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
-                            Spacer()
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 20))
-                                .foregroundStyle(DoomTheme.lime)
                         }
-                        .padding(14)
-                        .doomGlassCard(cornerRadius: 18, borderColor: DoomTheme.lime.opacity(0.35))
+                        .padding(.horizontal, 16)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .padding(.top, 6)
 
-                    if favoritesStore.favorites.isEmpty {
+                    if filteredFavorites.isEmpty {
                         Spacer()
-                        VStack(spacing: 14) {
-                            Image(systemName: "star.slash.fill")
-                                .font(.system(size: 46))
+                        VStack(spacing: 12) {
+                            Image(systemName: "bookmark.slash.fill")
+                                .font(.system(size: 44))
                                 .foregroundStyle(DoomTheme.lime.opacity(0.7))
-
                             Text(l10n.tr("favorites.empty_title"))
                                 .font(.title3.bold())
-                                .foregroundStyle(DoomTheme.textPrimary)
-
+                                .foregroundStyle(DoomTheme.primaryText(colorScheme))
                             Text(l10n.tr("favorites.empty_subtitle"))
                                 .font(.subheadline)
-                                .foregroundStyle(DoomTheme.textSecondary)
+                                .foregroundStyle(DoomTheme.secondaryText(colorScheme))
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 32)
                         }
                         Spacer()
                     } else {
-                        List {
-                            ForEach(favoritesStore.favorites) { fav in
-                                Button {
-                                    onSelect(fav)
-                                } label: {
+                        ScrollView {
+                            LazyVStack(spacing: 10) {
+                                ForEach(filteredFavorites) { fav in
                                     HStack(spacing: 12) {
-                                        Image(systemName: "mappin.circle.fill")
-                                            .font(.system(size: 20, weight: .semibold))
+                                        Image(systemName: fav.category.icon)
+                                            .font(.system(size: 17, weight: .semibold))
                                             .foregroundStyle(DoomTheme.lime)
-                                            .frame(width: 38, height: 38)
-                                            .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
+                                            .frame(width: 42, height: 42)
+                                            .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(fav.name)
-                                                .font(.system(size: 15, weight: .semibold))
-                                                .foregroundStyle(DoomTheme.textPrimary)
+                                                .font(.system(size: 15.5, weight: .bold))
+                                                .foregroundStyle(DoomTheme.primaryText(colorScheme))
+                                                .lineLimit(1)
 
-                                            Text(String(format: "%.5f°, %.5f°", fav.latitude, fav.longitude))
-                                                .font(.system(size: 12, design: .monospaced))
-                                                .foregroundStyle(DoomTheme.textSecondary)
+                                            if !fav.subtitle.isEmpty {
+                                                Text(fav.subtitle)
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                                                    .lineLimit(1)
+                                            }
+
+                                            Text(String(format: "%.5f, %.5f", fav.latitude, fav.longitude))
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(DoomTheme.secondaryText(colorScheme))
                                         }
 
                                         Spacer()
 
-                                        Text(l10n.tr("favorites.jump_to"))
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(DoomTheme.obsidian)
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 5)
-                                            .background(DoomTheme.lime, in: Capsule())
+                                        Button {
+                                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                            onSelect(fav)
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "bolt.fill")
+                                                    .font(.system(size: 11, weight: .bold))
+                                                Text(l10n.tr("favorites.teleport"))
+                                                    .font(.system(size: 12.5, weight: .heavy))
+                                            }
+                                            .foregroundStyle(DoomTheme.lime)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 8)
+                                            .background(DoomTheme.lime.opacity(0.16), in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .padding(.vertical, 4)
+                                    .padding(14)
+                                    .background(DoomTheme.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.4), lineWidth: 1)
+                                    }
+                                    .contextMenu {
+                                        Button(role: .destructive) {
+                                            favoritesStore.removeFavorite(id: fav.id)
+                                        } label: {
+                                            Label(l10n.tr("common.delete"), systemImage: "trash")
+                                        }
+                                    }
                                 }
-                                .listRowBackground(DoomTheme.deepSlate)
                             }
-                            .onDelete(perform: favoritesStore.removeFavorites)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 16)
                         }
-                        .scrollContentBackground(.hidden)
                     }
                 }
             }
             .navigationTitle(l10n.tr("favorites.title"))
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        manualName = ""
+                        manualName = currentPlaceLabel
                         manualLat = String(format: "%.5f", currentCoordinate.latitude)
                         manualLon = String(format: "%.5f", currentCoordinate.longitude)
                         showAddManualSheet = true
                     } label: {
-                        Label(l10n.tr("favorites.add_manual"), systemImage: "plus")
-                            .foregroundStyle(DoomTheme.lime)
+                        Image(systemName: "plus")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(DoomTheme.obsidian)
+                            .frame(width: 32, height: 32)
+                            .background(DoomTheme.lime, in: Circle())
                     }
                 }
             }
@@ -1083,10 +1100,14 @@ private struct FavoritesTabView: View {
                                 .keyboardType(.numbersAndPunctuation)
                             TextField(l10n.tr("favorites.lon_placeholder"), text: $manualLon)
                                 .keyboardType(.numbersAndPunctuation)
+                            Picker("", selection: $manualCategory) {
+                                Text(l10n.tr("fav.cat.landmarks")).tag(FavoriteCategory.landmarks)
+                                Text(l10n.tr("fav.cat.gaming")).tag(FavoriteCategory.gaming)
+                                Text(l10n.tr("fav.cat.travel")).tag(FavoriteCategory.travel)
+                            }
+                            .pickerStyle(.segmented)
                         }
                     }
-                    .scrollContentBackground(.hidden)
-                    .background(DoomTheme.obsidian)
                     .navigationTitle(l10n.tr("favorites.add_manual"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -1103,7 +1124,8 @@ private struct FavoritesTabView: View {
                                         name: label.isEmpty ? String(format: "%.4f, %.4f", lat, lon) : label,
                                         subtitle: String(format: "%.5f°, %.5f°", lat, lon),
                                         coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
-                                        countryCode: currentCountryCode
+                                        countryCode: currentCountryCode,
+                                        category: manualCategory
                                     )
                                     showAddManualSheet = false
                                 }
@@ -1112,17 +1134,18 @@ private struct FavoritesTabView: View {
                         }
                     }
                 }
-                .preferredColorScheme(.dark)
             }
         }
     }
 }
 
-// MARK: - Interactive Dark MKMapView (iOS 16+ & iOS 17+ Compatible)
+// MARK: - Adaptive Interactive MapKit Canvas (Supports Dark/Light & Map Styles)
 
-struct InteractiveDarkMapView: UIViewRepresentable {
+struct InteractiveMapCanvas: UIViewRepresentable {
     @Binding var selectedCoordinate: CLLocationCoordinate2D
     let isSpoofingActive: Bool
+    let mapStyle: DoomMapStyle
+    let appearance: AppAppearance
     let recenterToken: UUID
     let onTapCoordinate: (CLLocationCoordinate2D) -> Void
 
@@ -1133,14 +1156,9 @@ struct InteractiveDarkMapView: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let mapView = MKMapView(frame: .zero)
         mapView.delegate = context.coordinator
-        mapView.overrideUserInterfaceStyle = .dark
         mapView.showsCompass = false
         mapView.showsScale = false
-        mapView.pointOfInterestFilter = .excludingAll
-
-        let config = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .muted)
-        config.showsTraffic = false
-        mapView.preferredConfiguration = config
+        applyStyle(to: mapView)
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleMapTap(_:)))
         mapView.addGestureRecognizer(tap)
@@ -1152,7 +1170,7 @@ struct InteractiveDarkMapView: UIViewRepresentable {
 
         let region = MKCoordinateRegion(
             center: selectedCoordinate,
-            span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+            span: MKCoordinateSpan(latitudeDelta: 0.045, longitudeDelta: 0.045)
         )
         mapView.setRegion(region, animated: false)
         context.coordinator.lastRecenterToken = recenterToken
@@ -1161,12 +1179,13 @@ struct InteractiveDarkMapView: UIViewRepresentable {
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
         context.coordinator.parent = self
+        applyStyle(to: mapView)
 
         if let pin = context.coordinator.pinAnnotation {
             let deltaLat = abs(pin.coordinate.latitude - selectedCoordinate.latitude)
             let deltaLon = abs(pin.coordinate.longitude - selectedCoordinate.longitude)
             if deltaLat > 0.000001 || deltaLon > 0.000001 {
-                UIView.animate(withDuration: 0.25) {
+                UIView.animate(withDuration: 0.22) {
                     pin.coordinate = selectedCoordinate
                 }
             }
@@ -1179,18 +1198,36 @@ struct InteractiveDarkMapView: UIViewRepresentable {
             context.coordinator.lastRecenterToken = recenterToken
             let region = MKCoordinateRegion(
                 center: selectedCoordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+                span: MKCoordinateSpan(latitudeDelta: 0.045, longitudeDelta: 0.045)
             )
             mapView.setRegion(region, animated: true)
         }
     }
 
+    private func applyStyle(to mapView: MKMapView) {
+        switch appearance {
+        case .dark: mapView.overrideUserInterfaceStyle = .dark
+        case .light: mapView.overrideUserInterfaceStyle = .light
+        case .system: mapView.overrideUserInterfaceStyle = .unspecified
+        }
+
+        switch mapStyle {
+        case .standard:
+            let cfg = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .default)
+            mapView.preferredConfiguration = cfg
+        case .satellite:
+            mapView.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
+        case .hybrid:
+            mapView.preferredConfiguration = MKHybridMapConfiguration(elevationStyle: .realistic)
+        }
+    }
+
     final class Coordinator: NSObject, MKMapViewDelegate {
-        var parent: InteractiveDarkMapView
+        var parent: InteractiveMapCanvas
         var pinAnnotation: MKPointAnnotation?
         var lastRecenterToken: UUID?
 
-        init(_ parent: InteractiveDarkMapView) {
+        init(_ parent: InteractiveMapCanvas) {
             self.parent = parent
         }
 
@@ -1213,11 +1250,10 @@ struct InteractiveDarkMapView: UIViewRepresentable {
     }
 }
 
-/// Custom Locanger-style glowing lime radar pin annotation.
+/// Custom glowing radar pin annotation (blue when previewing, neon lime when actively spoofing).
 final class PulsingPinAnnotationView: MKAnnotationView {
     private let pulseLayer = CAShapeLayer()
     private let coreView = UIView()
-    private let innerDot = UIView()
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -1232,65 +1268,50 @@ final class PulsingPinAnnotationView: MKAnnotationView {
     }
 
     private func setupLayers() {
-        let limeUI = UIColor(red: 0.639, green: 0.902, blue: 0.208, alpha: 1.0)
-
         let ringRect = bounds.insetBy(dx: 8, dy: 8)
         pulseLayer.path = UIBezierPath(ovalIn: ringRect).cgPath
-        pulseLayer.fillColor = limeUI.withAlphaComponent(0.28).cgColor
-        pulseLayer.strokeColor = limeUI.withAlphaComponent(0.85).cgColor
         pulseLayer.lineWidth = 1.5
         pulseLayer.frame = bounds
         layer.addSublayer(pulseLayer)
 
-        coreView.frame = CGRect(x: 17, y: 17, width: 22, height: 22)
-        coreView.backgroundColor = limeUI
-        coreView.layer.cornerRadius = 11
-        coreView.layer.borderColor = UIColor(red: 0.043, green: 0.059, blue: 0.090, alpha: 1.0).cgColor
-        coreView.layer.borderWidth = 3
-        coreView.layer.shadowColor = limeUI.cgColor
+        coreView.frame = CGRect(x: 18, y: 18, width: 20, height: 20)
+        coreView.layer.cornerRadius = 10
+        coreView.layer.borderColor = UIColor.white.cgColor
+        coreView.layer.borderWidth = 3.5
         coreView.layer.shadowRadius = 10
         coreView.layer.shadowOpacity = 0.85
         coreView.layer.shadowOffset = .zero
         addSubview(coreView)
 
-        innerDot.frame = CGRect(x: 24, y: 24, width: 8, height: 8)
-        innerDot.backgroundColor = UIColor(red: 0.043, green: 0.059, blue: 0.090, alpha: 1.0)
-        innerDot.layer.cornerRadius = 4
-        addSubview(innerDot)
-
-        startPulseAnimation(duration: 2.0)
+        setActive(false)
     }
 
     func setActive(_ active: Bool) {
-        let limeUI = UIColor(red: 0.639, green: 0.902, blue: 0.208, alpha: 1.0)
-        let cyanUI = UIColor(red: 0.220, green: 0.741, blue: 0.973, alpha: 1.0)
-        let color = active ? limeUI : cyanUI
+        let limeUI = UIColor(red: 0.608, green: 0.910, blue: 0.192, alpha: 1.0)
+        let blueUI = UIColor(red: 0.086, green: 0.486, blue: 1.0, alpha: 1.0)
+        let color = active ? limeUI : blueUI
 
-        pulseLayer.fillColor = color.withAlphaComponent(active ? 0.34 : 0.22).cgColor
-        pulseLayer.strokeColor = color.withAlphaComponent(0.9).cgColor
+        pulseLayer.fillColor = color.withAlphaComponent(0.26).cgColor
+        pulseLayer.strokeColor = color.withAlphaComponent(0.85).cgColor
         coreView.backgroundColor = color
         coreView.layer.shadowColor = color.cgColor
-        startPulseAnimation(duration: active ? 1.35 : 2.2)
+        startPulseAnimation(duration: active ? 1.4 : 2.1)
     }
 
     private func startPulseAnimation(duration: CFTimeInterval) {
         pulseLayer.removeAllAnimations()
-
         let scale = CABasicAnimation(keyPath: "transform.scale")
         scale.fromValue = 0.55
-        scale.toValue = 1.45
-
+        scale.toValue = 1.50
         let opacity = CABasicAnimation(keyPath: "opacity")
-        opacity.fromValue = 0.95
+        opacity.fromValue = 0.9
         opacity.toValue = 0.0
-
         let group = CAAnimationGroup()
         group.animations = [scale, opacity]
         group.duration = duration
         group.repeatCount = .infinity
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
         group.isRemovedOnCompletion = false
-
         pulseLayer.add(group, forKey: "doomRadarPulse")
     }
 }

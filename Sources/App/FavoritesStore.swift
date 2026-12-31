@@ -8,51 +8,32 @@ final class FavoritesStore: ObservableObject {
     @Published private(set) var wireGuardConfigs: [String: String] = [:]
 
     private let defaults = AppConstants.sharedDefaults
+    private let seededKey = "doom.favorites.seeded.v2"
 
     init() {
         loadFavorites()
+        if favorites.isEmpty && !defaults.bool(forKey: seededKey) {
+            seedDefaultFavorites()
+            defaults.set(true, forKey: seededKey)
+        }
         loadWireGuardConfigs()
         scanDocumentsForWireGuardConfigs()
     }
 
-    /// Auto-imports `.conf` files dropped into `On My iPhone / DoomGPS` matching country codes (e.g. `GB.conf`, `US.conf`).
-    @discardableResult
-    func scanDocumentsForWireGuardConfigs() -> Int {
-        guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
-              let files = try? FileManager.default.contentsOfDirectory(
-                at: docsURL,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-              ) else {
-            return 0
+    private func seedDefaultFavorites() {
+        let isArabic = Locale.preferredLanguages.first?.hasPrefix("ar") == true
+        let starters = PopularLandmark.items.prefix(5).map { lm in
+            FavoriteLocation(
+                name: lm.title(isArabic: isArabic),
+                subtitle: lm.subtitle(isArabic: isArabic),
+                latitude: lm.latitude,
+                longitude: lm.longitude,
+                countryCode: lm.countryCode,
+                category: lm.category
+            )
         }
-
-        let aliases: [String: String] = [
-            "uk": "GB", "gb": "GB", "london": "GB",
-            "us": "US", "usa": "US", "ny": "US",
-            "ae": "AE", "uae": "AE", "dubai": "AE",
-            "de": "DE", "germany": "DE",
-            "jp": "JP", "japan": "JP",
-            "tr": "TR", "turkey": "TR",
-            "sa": "SA", "ksa": "SA",
-            "fr": "FR", "france": "FR",
-            "sg": "SG", "singapore": "SG",
-            "ca": "CA", "canada": "CA"
-        ]
-
-        var importedCount = 0
-        for file in files where file.pathExtension.lowercased() == "conf" {
-            let base = file.deletingPathExtension().lastPathComponent.lowercased()
-            let code = aliases[base] ?? CountryPreset.presets.first(where: { $0.id.lowercased() == base })?.id
-            guard let targetCode = code, !hasConfig(for: targetCode),
-                  let text = try? String(contentsOf: file, encoding: .utf8) else {
-                continue
-            }
-            if (try? saveConfig(text, for: targetCode)) != nil {
-                importedCount += 1
-            }
-        }
-        return importedCount
+        favorites = starters
+        persistFavorites()
     }
 
     // MARK: - Favorites
@@ -61,7 +42,8 @@ final class FavoritesStore: ObservableObject {
         name: String,
         subtitle: String = "",
         coordinate: CLLocationCoordinate2D,
-        countryCode: String? = nil
+        countryCode: String? = nil,
+        category: FavoriteCategory = .landmarks
     ) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -71,7 +53,8 @@ final class FavoritesStore: ObservableObject {
             subtitle: subtitle,
             latitude: coordinate.latitude,
             longitude: coordinate.longitude,
-            countryCode: countryCode
+            countryCode: countryCode,
+            category: category
         )
         favorites.insert(entry, at: 0)
         persistFavorites()
@@ -103,6 +86,45 @@ final class FavoritesStore: ObservableObject {
     }
 
     // MARK: - WireGuard Configs Per Country
+
+    @discardableResult
+    func scanDocumentsForWireGuardConfigs() -> Int {
+        guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let files = try? FileManager.default.contentsOfDirectory(
+                at: docsURL,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+              ) else {
+            return 0
+        }
+
+        let aliases: [String: String] = [
+            "uk": "GB", "gb": "GB", "london": "GB",
+            "us": "US", "usa": "US", "ny": "US",
+            "ae": "AE", "uae": "AE", "dubai": "AE",
+            "iq": "IQ", "iraq": "IQ", "baghdad": "IQ",
+            "de": "DE", "germany": "DE",
+            "jp": "JP", "japan": "JP",
+            "tr": "TR", "turkey": "TR",
+            "sa": "SA", "ksa": "SA",
+            "fr": "FR", "france": "FR",
+            "it": "IT", "italy": "IT"
+        ]
+
+        var importedCount = 0
+        for file in files where file.pathExtension.lowercased() == "conf" {
+            let base = file.deletingPathExtension().lastPathComponent.lowercased()
+            let code = aliases[base] ?? CountryPreset.presets.first(where: { $0.id.lowercased() == base })?.id
+            guard let targetCode = code, !hasConfig(for: targetCode),
+                  let text = try? String(contentsOf: file, encoding: .utf8) else {
+                continue
+            }
+            if (try? saveConfig(text, for: targetCode)) != nil {
+                importedCount += 1
+            }
+        }
+        return importedCount
+    }
 
     func config(for countryCode: String) -> String? {
         wireGuardConfigs[countryCode]

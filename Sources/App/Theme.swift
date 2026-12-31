@@ -1,43 +1,89 @@
 import SwiftUI
 
-/// Locanger-inspired ultra-modern dark design system for DoomLocation.
+// MARK: - App Appearance Mode (Dark / Light / System)
+
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case dark
+    case light
+    case system
+
+    var id: String { rawValue }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .dark: return .dark
+        case .light: return .light
+        case .system: return nil
+        }
+    }
+}
+
+// MARK: - Locanger-PRO + iOS 26 Liquid Glass Theme
+
 enum DoomTheme {
-    // MARK: - Core Palette
-    static let obsidian = Color(hex: 0x0B0F17)
-    static let deepSlate = Color(hex: 0x111827)
-    static let elevatedSlate = Color(hex: 0x182235)
-    static let lime = Color(hex: 0xA3E635)
-    static let limeDeep = Color(hex: 0x65A30D)
-    static let coral = Color(hex: 0xFB7185)
-    static let coralDeep = Color(hex: 0xE11D48)
-    static let amber = Color(hex: 0xFBBF24)
+    // Primary Brand Colors
+    static let obsidian = Color(hex: 0x0A0E14)
+    static let deepSlate = Color(hex: 0x121822)
+    static let elevatedSlate = Color(hex: 0x1A2232)
+
+    // Vibrant Locanger Neon Lime Accent
+    static let lime = Color(hex: 0x9BE831)
+    static let limeBright = Color(hex: 0xB8F552)
+    static let limeDeep = Color(hex: 0x6EB814)
+
+    // Semantic Accents
+    static let coral = Color(hex: 0xFB5B47)
+    static let coralDeep = Color(hex: 0xE03B2C)
+    static let amber = Color(hex: 0xF5A623)
     static let cyan = Color(hex: 0x38BDF8)
 
     static let textPrimary = Color(hex: 0xF8FAFC)
     static let textSecondary = Color(hex: 0x94A3B8)
-    static let borderSubtle = Color.white.opacity(0.11)
-    static let borderActive = lime.opacity(0.55)
+    static let borderSubtle = Color.white.opacity(0.14)
+    static let borderActive = lime.opacity(0.65)
 
-    // MARK: - Gradients
+    // Adaptive Colors (work cleanly in both Dark and Light mode)
+    static func pageBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? obsidian : Color(hex: 0xF4F6F9)
+    }
+
+    static func cardBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0x141B26).opacity(0.86) : Color.white.opacity(0.88)
+    }
+
+    static func elevatedBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0x1C2536) : Color(hex: 0xE9EEF5)
+    }
+
+    static func primaryText(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0xF8FAFC) : Color(hex: 0x0F172A)
+    }
+
+    static func secondaryText(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0x94A3B8) : Color(hex: 0x64748B)
+    }
+
+    static func glassBorder(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85)
+    }
+
+    // Gradients
     static let limeButtonGradient = LinearGradient(
-        colors: [Color(hex: 0xBEF264), Color(hex: 0xA3E635), Color(hex: 0x84CC16)],
+        colors: [Color(hex: 0xA8F03A), Color(hex: 0x8EE022)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
     static let stopButtonGradient = LinearGradient(
-        colors: [Color(hex: 0xFB7185), Color(hex: 0xF43F5E), Color(hex: 0xE11D48)],
+        colors: [Color(hex: 0xFF6B57), Color(hex: 0xE53935)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
-    static let cardGlassGradient = LinearGradient(
-        colors: [
-            Color(hex: 0x151E2E).opacity(0.82),
-            Color(hex: 0x0B0F17).opacity(0.90)
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
+    static let onboardingCoralGradient = LinearGradient(
+        colors: [Color(hex: 0xFF644E), Color(hex: 0xE84C38)],
+        startPoint: .leading,
+        endPoint: .trailing
     )
 }
 
@@ -50,36 +96,48 @@ extension Color {
     }
 }
 
-struct GlassSurfaceModifier: ViewModifier {
-    var cornerRadius: CGFloat = 22
-    var borderColor: Color = DoomTheme.borderSubtle
+/// iOS 26 Liquid Glass floating surface modifier (adapts seamlessly to Dark & Light).
+struct LiquidGlassModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    var cornerRadius: CGFloat = 24
+    var borderColor: Color? = nil
     var lineWidth: CGFloat = 1
 
     func body(content: Content) -> some View {
+        let resolvedBorder = borderColor ?? DoomTheme.glassBorder(colorScheme)
         content
             .background {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(DoomTheme.cardGlassGradient)
+                            .fill(
+                                colorScheme == .dark
+                                    ? Color(hex: 0x101722).opacity(0.62)
+                                    : Color.white.opacity(0.55)
+                            )
                     }
             }
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: lineWidth)
+                    .strokeBorder(resolvedBorder, lineWidth: lineWidth)
             }
-            .shadow(color: Color.black.opacity(0.45), radius: 18, x: 0, y: 10)
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14),
+                radius: 18,
+                x: 0,
+                y: 8
+            )
     }
 }
 
 extension View {
     func doomGlassCard(
-        cornerRadius: CGFloat = 22,
-        borderColor: Color = DoomTheme.borderSubtle,
+        cornerRadius: CGFloat = 24,
+        borderColor: Color? = nil,
         lineWidth: CGFloat = 1
     ) -> some View {
-        modifier(GlassSurfaceModifier(cornerRadius: cornerRadius, borderColor: borderColor, lineWidth: lineWidth))
+        modifier(LiquidGlassModifier(cornerRadius: cornerRadius, borderColor: borderColor, lineWidth: lineWidth))
     }
 }
 
@@ -135,6 +193,10 @@ final class LocalizationController: ObservableObject {
 
     var layoutDirection: LayoutDirection {
         language.layoutDirection
+    }
+
+    func toggleLanguage() {
+        language = isArabic ? .english : .arabic
     }
 
     func tr(_ key: String) -> String {

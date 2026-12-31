@@ -2,9 +2,10 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Per-country WireGuard `.conf` importer, editor, and real-time validator.
+/// Per-country WireGuard `.conf` importer, editor, and real-time validator (adaptive Dark & Light).
 struct WireGuardConfigView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var l10n: LocalizationController
     @EnvironmentObject private var favoritesStore: FavoritesStore
 
@@ -34,7 +35,7 @@ struct WireGuardConfigView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                DoomTheme.obsidian.ignoresSafeArea()
+                DoomTheme.pageBackground(colorScheme).ignoresSafeArea()
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -46,7 +47,7 @@ struct WireGuardConfigView: View {
                                 showFileImporter = true
                             } label: {
                                 Label(l10n.tr("wg.import_file"), systemImage: "doc.badge.plus")
-                                    .font(.system(size: 13, weight: .bold))
+                                    .font(.system(size: 13.5, weight: .bold))
                                     .foregroundStyle(DoomTheme.obsidian)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
@@ -60,15 +61,11 @@ struct WireGuardConfigView: View {
                                 }
                             } label: {
                                 Label(l10n.tr("wg.paste_clipboard"), systemImage: "doc.on.clipboard")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(DoomTheme.textPrimary)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(DoomTheme.primaryText(colorScheme))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
-                                    .background(DoomTheme.elevatedSlate, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-                                    }
+                                    .background(DoomTheme.elevatedBackground(colorScheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                         }
 
@@ -78,21 +75,21 @@ struct WireGuardConfigView: View {
                             if editorText.isEmpty {
                                 Text(l10n.tr("wg.placeholder"))
                                     .font(.system(size: 12.5, design: .monospaced))
-                                    .foregroundStyle(DoomTheme.textSecondary.opacity(0.5))
+                                    .foregroundStyle(DoomTheme.secondaryText(colorScheme).opacity(0.6))
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 16)
                             }
 
                             TextEditor(text: $editorText)
                                 .font(.system(size: 12.5, design: .monospaced))
-                                .foregroundStyle(DoomTheme.textPrimary)
+                                .foregroundStyle(DoomTheme.primaryText(colorScheme))
                                 .scrollContentBackground(.hidden)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
                                 .frame(minHeight: 220)
                                 .padding(10)
                         }
-                        .background(DoomTheme.deepSlate, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .background(DoomTheme.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .strokeBorder(editorBorderColor, lineWidth: 1.2)
@@ -110,7 +107,7 @@ struct WireGuardConfigView: View {
                                         .foregroundStyle(DoomTheme.coral)
                                         .padding(.horizontal, 16)
                                         .padding(.vertical, 14)
-                                        .background(DoomTheme.coral.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                        .background(DoomTheme.coral.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                 }
                             }
 
@@ -134,7 +131,7 @@ struct WireGuardConfigView: View {
                 }
             }
             .navigationTitle(l10n.tr("wg.title"))
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 if !isEmbeddedInTab {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -163,7 +160,6 @@ struct WireGuardConfigView: View {
                 Text(errorMessage ?? "")
             }
         }
-        .preferredColorScheme(.dark)
     }
 
     private var countryPickerStrip: some View {
@@ -181,7 +177,7 @@ struct WireGuardConfigView: View {
                             Text(country.flag)
                             Text(country.id)
                                 .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.textPrimary)
+                                .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
 
                             if configured {
                                 Image(systemName: "checkmark.circle.fill")
@@ -192,7 +188,7 @@ struct WireGuardConfigView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
                         .background(
-                            isSelected ? DoomTheme.lime : DoomTheme.elevatedSlate,
+                            isSelected ? DoomTheme.lime : DoomTheme.elevatedBackground(colorScheme),
                             in: Capsule()
                         )
                     }
@@ -210,7 +206,7 @@ struct WireGuardConfigView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(selectedCountry.name(isArabic: l10n.isArabic))
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(DoomTheme.textPrimary)
+                    .foregroundStyle(DoomTheme.primaryText(colorScheme))
 
                 if let parsed = favoritesStore.parsedConfig(for: selectedCountry.id),
                    let host = parsed.primaryEndpointHost {
@@ -220,13 +216,13 @@ struct WireGuardConfigView: View {
                 } else {
                     Text(l10n.tr("wg.no_config"))
                         .font(.system(size: 12))
-                        .foregroundStyle(DoomTheme.textSecondary)
+                        .foregroundStyle(DoomTheme.secondaryText(colorScheme))
                 }
             }
             Spacer()
         }
         .padding(14)
-        .doomGlassCard(cornerRadius: 18)
+        .background(DoomTheme.cardBackground(colorScheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     @ViewBuilder
@@ -244,13 +240,13 @@ struct WireGuardConfigView: View {
                         if let host = parsed.primaryEndpointHost {
                             Text("\(l10n.tr("wg.endpoint")): \(host)")
                                 .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(DoomTheme.textSecondary)
+                                .foregroundStyle(DoomTheme.secondaryText(colorScheme))
                         }
                     }
                     Spacer()
                 }
                 .padding(11)
-                .background(DoomTheme.lime.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(DoomTheme.lime.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             case .failure(let error):
                 HStack(spacing: 8) {
@@ -262,16 +258,16 @@ struct WireGuardConfigView: View {
                     Spacer()
                 }
                 .padding(11)
-                .background(DoomTheme.coral.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(DoomTheme.coral.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
     }
 
     private var editorBorderColor: Color {
-        guard let result = validationResult else { return Color.white.opacity(0.1) }
+        guard let result = validationResult else { return Color.gray.opacity(0.25) }
         switch result {
-        case .success: return DoomTheme.lime.opacity(0.6)
-        case .failure: return DoomTheme.coral.opacity(0.7)
+        case .success: return DoomTheme.lime.opacity(0.7)
+        case .failure: return DoomTheme.coral.opacity(0.75)
         }
     }
 

@@ -1,5 +1,6 @@
 /* App & General */
 "app.name" = "DoomGPS";
+"app.pro_subtitle" = "تزييف ومحاكاة الموقع الجغرافي + VPN احترافي";
 "common.cancel" = "إلغاء";
 "common.save" = "حفظ";
 "common.delete" = "حذف";
@@ -10,9 +11,35 @@
 "common.active" = "نشط";
 "common.inactive" = "متوقف";
 "common.loaded" = "جاهز";
-"common.missing" = "غير موجود";
+"common.missing" = "اقتران";
 "common.real" = "حقيقي";
 "common.add" = "إضافة";
+"common.skip" = "دخول للخريطة";
+
+/* Onboarding / Login Setup Wizard */
+"onboard.hero_title" = "غيّر موقعك\nبلمسة واحدة";
+"onboard.hero_subtitle" = "اختر أي مكان بالعالم، فتظن كل تطبيقات هاتفك أنك فيه.";
+"onboard.before_title" = "قبل أن تبدأ";
+"onboard.bullet_1" = "التجهيز مرة واحدة، من هاتفك فقط.";
+"onboard.bullet_2" = "تحتاج واي فاي ونمط المطور، وسنرشدك إليهما.";
+"onboard.bullet_3" = "ترجع إلى موقعك الأصلي متى شئت.";
+"onboard.start_button" = "ابدأ التجهيز";
+"onboard.step_title" = "بقيت خطوة";
+"onboard.step_wifi" = "الواي فاي";
+"onboard.step_wifi_done" = "تم";
+"onboard.step_dev" = "نمط المطور";
+"onboard.step_dev_sub" = "خيار من Apple يجب أن يكون مشغّلاً لتزييف الموقع.";
+"onboard.step_dev_status" = "تأكد منه";
+"onboard.step_pair" = "ربط الهاتف بالتطبيق";
+"onboard.step_pair_sub" = "استورد ملف .mobiledevicepairing أو ضعه في الملفات ← DoomGPS.";
+"onboard.step_pair_now" = "الآن";
+"onboard.step_vpn" = "تشغيل نفق WireGuard VPN";
+"onboard.step_vpn_sub" = "تغيير الدولة والـ IP اختيارياً مع استثناء المسارات المحلية.";
+"onboard.step_vpn_next" = "بعدها";
+"onboard.btn_import" = "لدي ملف ربط جاهز";
+"onboard.btn_scan" = "فحص مجلد DoomGPS بالملفات";
+"onboard.btn_continue" = "الدخول إلى الخريطة";
+"onboard.open_settings" = "افتح إعدادات الآيفون";
 
 /* Bottom Tabs */
 "tab.map" = "الخريطة";
@@ -20,99 +47,117 @@
 "tab.vpn" = "VPN";
 "tab.settings" = "الإعدادات";
 
-/* Live Telemetry Counters */
-"counter.session" = "المدة";
-"counter.jumps" = "النقلات";
-"counter.vpn_slots" = "دول WG";
-"counter.saved" = "المفضلة";
-"counter.ip" = "IP";
+/* Movement Modes */
+"move.fixed" = "ثابت";
+"move.walk" = "مشي";
+"move.bike" = "دراجة";
+"move.car" = "سيارة";
+"move.flight" = "طيران";
+"move.fixed_desc" = "وضع التثبيت والاستقرار";
+"move.walk_desc" = "مشي طبيعي • 5 كم/س";
+"move.bike_desc" = "دراجة هوائية • 20 كم/س";
+"move.car_desc" = "قيادة سيارة • 65 كم/س";
+"move.flight_desc" = "طيران سريع • 800 كم/س";
+"map.accuracy_label" = "الدقة: ±%dم";
+"map.style.standard" = "شوارع";
+"map.style.satellite" = "قمر صناعي";
+"map.style.hybrid" = "مدمجة";
 
-/* Search Bar */
-"search.placeholder" = "ابحث عن مدينة أو عنوان أو دولة...";
-"search.no_results" = "لم يتم العثور على نتائج";
+/* Search & Popular Destinations */
+"search.placeholder" = "ابحث عن مدينة، معلم، أو عنوان...";
+"search.popular_title" = "وجهات شائعة حول العالم";
+"search.teleport" = "انتقال";
 
-/* Status Pill */
-"status.vpn" = "VPN";
-"status.gps" = "GPS";
-"status.pairing" = "الاقتران";
-"status.vpn_connected" = "متصل";
+/* Top Status Bar */
+"status.real_location" = "الموقع الحقيقي";
+"status.spoofed_location" = "الموقع مفعّل";
+"status.pair_badge" = "اقتران";
+"status.paired_badge" = "مقترن";
+"status.vpn_connected" = "VPN متصل";
 "status.vpn_connecting" = "جاري الاتصال";
-"status.vpn_disconnected" = "متوقف";
-"status.gps_active" = "مُحاكي";
-"status.gps_real" = "حقيقي";
+"status.vpn_disconnected" = "VPN متوقف";
 
 /* Primary Controls */
-"action.start_combined" = "تشغيل الموقع والـ VPN";
-"action.start_gps" = "تشغيل محاكاة GPS";
+"action.set_location" = "تعيين الموقع";
+"action.set_location_vpn" = "تعيين الموقع و VPN";
 "action.start_vpn" = "تشغيل WireGuard VPN";
 "action.stop_restore" = "إيقاف واستعادة الموقع";
 "action.connecting" = "جاري التفعيل...";
 "action.import_pairing" = "ملف الاقتران";
-"action.manage_vpn" = "WireGuard";
-"action.favorites" = "المفضلة";
-"action.settings" = "الإعدادات";
-"action.save_favorite" = "حفظ النقطة";
-"action.recenter" = "توسيط";
 "action.scan_files" = "فحص مجلد الملفات";
 
-/* Country Cards */
-"countries.quick_select" = "اختيار سريع للدول";
-"countries.wg_ready" = "WG جاهز";
-"countries.gps_only" = "GPS";
-
 /* Favorites */
-"favorites.title" = "المواقع المفضلة";
+"favorites.title" = "المفضلة";
 "favorites.empty_title" = "لا توجد مواقع مفضلة";
-"favorites.empty_subtitle" = "انقر على أي نقطة في الخريطة واضغط حفظ النقطة، أو أضف إحداثيات يدوياً من الزر بالأعلى.";
+"favorites.empty_subtitle" = "اضغط النجمة على الخريطة أو أضف إحداثيات يدوياً من زر +.";
 "favorites.add_title" = "حفظ الموقع";
 "favorites.add_manual" = "إضافة إحداثيات";
-"favorites.name_placeholder" = "اسم الموقع (مثال: مكتب لندن)";
-"favorites.lat_placeholder" = "خط العرض (مثال: 51.5074)";
-"favorites.lon_placeholder" = "خط الطول (مثال: -0.1278)";
-"favorites.jump_to" = "تحديد على الخريطة";
+"favorites.name_placeholder" = "اسم الموقع (مثال: برج خليفة)";
+"favorites.lat_placeholder" = "خط العرض (مثال: 25.1972)";
+"favorites.lon_placeholder" = "خط الطول (مثال: 55.2744)";
+"favorites.teleport" = "انتقال";
+"fav.cat.all" = "الكل";
+"fav.cat.landmarks" = "معالم";
+"fav.cat.gaming" = "ألعاب";
+"fav.cat.travel" = "سياحة";
 
 /* Settings */
 "settings.title" = "الإعدادات";
-"settings.section.mode" = "وضع التشغيل";
-"settings.mode.combined" = "الوضع المدمج (VPN + GPS)";
-"settings.mode.gps_only" = "محاكاة GPS فقط";
-"settings.mode.vpn_only" = "VPN فقط";
-"settings.section.pairing" = "ملف الاقتران (.mobiledevicepairing)";
-"settings.pairing.status_loaded" = "تم تحميل ملف الاقتران";
-"settings.pairing.status_missing" = "لم يتم استيراد ملف اقتران";
+"settings.section.pairing" = "اقتران الجهاز والنفق الجذري";
+"settings.pairing.ready" = "جاهز لتزييف الموقع";
+"settings.pairing.missing" = "بانتظار ملف الاقتران";
+"settings.pairing.open_wizard" = "شاشة التجهيز وإعادة الاقتران";
 "settings.pairing.replace" = "استيراد / استبدال ملف الاقتران";
 "settings.pairing.delete" = "حذف ملف الاقتران";
-"settings.pairing.device_ip" = "عنوان IP للجهاز المستهدف (Lockdown)";
-"settings.pairing.device_ip_hint" = "استخدم 10.7.0.1 لنفق loopback المحلي أو عنوان IP الجهاز على الشبكة (منفذ 62078).";
-"settings.pairing.how_title" = "كيف أجيب ملف الاقتران؟";
-"settings.pairing.how_body" = "كل آيفون له ملف .mobiledevicepairing خاص به فقط (يُستخرج مرة واحدة من الكمبيوتر ببرنامج JitterbugPair أو SideStore عبر كابل USB). استورده من هنا أو ضعه داخل تطبيق الملفات -> على الـ iPhone -> مجلد DoomGPS واضغط فحص مجلد الملفات.";
-"settings.pairing.scan_found" = "تم العثور على ملف الاقتران واستيراده تلقائياً من مجلد DoomGPS!";
-"settings.pairing.scan_none" = "لم يتم العثور على ملف .mobiledevicepairing داخل مجلد DoomGPS في تطبيق الملفات.";
-"settings.section.wireguard" = "إعدادات WireGuard لكل دولة";
-"settings.wireguard.manage_all" = "إدارة ملفات الدول";
+"settings.pairing.device_ip" = "عنوان IP الجهاز (Lockdown)";
+"settings.pairing.device_ip_hint" = "10.7.0.1 لنفق loopback المحلي أو IP الجهاز على الشبكة (62078).";
+"settings.pairing.scan_found" = "تم العثور على ملف الاقتران واستيراده من مجلد DoomGPS!";
+"settings.pairing.scan_none" = "لم يتم العثور على ملف .mobiledevicepairing داخل الملفات ← على الـ iPhone ← DoomGPS.";
+
+"settings.section.mode" = "وضع التشغيل";
+"settings.mode.combined" = "مدمج (VPN + GPS)";
+"settings.mode.gps_only" = "محاكاة GPS فقط";
+"settings.mode.vpn_only" = "VPN فقط";
+
+"settings.section.gps_pro" = "دقة الـ GPS ومضاد الكشف";
+"settings.drift.title" = "الانحراف العشوائي الذكي";
+"settings.drift.subtitle" = "توليد تذبذب بشري خفيف (±3م) لتخطي اكتشاف الألعاب والتطبيقات.";
+"settings.altitude.title" = "محاكاة الارتفاع";
+"settings.altitude.subtitle" = "منسوب الأرض عن مستوى سطح البحر (MSL).";
+"settings.accuracy.title" = "دقة إشارة GPS";
+"settings.accuracy.optimal" = "مثالية";
+"settings.accuracy.subtitle" = "القيم بين 5م إلى 25م تحاكي استقبال الأقمار الطبيعي بالخارج.";
+
+"settings.section.motion" = "محاكاة الحركة والتنقل";
+"settings.motion.accel" = "منحنيات تسارع وتباطؤ طبيعية";
+"settings.motion.stops" = "محاكاة التوقف عند الإشارات الضوئية";
+
+"settings.section.wireguard" = "نفق WireGuard VPN والتوجيه";
+"settings.wireguard.manage_all" = "إدارة ملفات WireGuard للدول";
 "settings.wireguard.configured_count" = "تم إعداد %d من أصل %d دولة";
-"settings.section.routing" = "قيد الـ VPN الواحد في iOS والتوجيه المقسّم";
 "settings.routing.exclude_local" = "استثناء مسارات RSD / DVT المحلية";
-"settings.routing.exclude_local_desc" = "يستثني 127.0.0.0/8 و 10.7.0.0/16 و 169.254.0.0/16 و IPv6 المحلي من نفق WireGuard لضمان عدم حجب اتصال RSD/DVT.";
-"settings.routing.guide_title" = "تنبيه: نظام iOS يسمح بنفق VPN واحد فقط";
-"settings.routing.guide_body" = "يسمح نظام iOS بتشغيل نفق NetworkExtension واحد فقط في نفس الوقت. في الوضع المدمج يقوم DoomGPS باستثناء مسارات loopback و RSD تلقائياً داخل PacketTunnelProvider. إذا كنت تعتمد على تطبيق loopback VPN منفصل (مثل LocalDevVPN/StosVPN) للوصول إلى lockdownd، استخدم وضع GPS فقط لتثبيت الإحداثيات، أو استخدم جلسة اقتران عبر Wi-Fi مع تفعيل استثناء المسارات المحلية.";
-"settings.section.language" = "لغة التطبيق";
-"settings.language.system" = "لغة النظام";
+"settings.routing.exclude_local_desc" = "يستثني 127.0.0.0/8 و 10.7.0.0/16 و 169.254.0.0/16 من الـ VPN.";
+
+"settings.section.appearance" = "المظهر واللغة";
+"settings.theme.title" = "مظهر التطبيق";
+"settings.theme.dark" = "داكن";
+"settings.theme.light" = "فاتح";
+"settings.theme.system" = "تلقائي";
+"settings.language.title" = "اللغة";
+"settings.language.system" = "النظام";
 "settings.language.en" = "English";
-"settings.language.ar" = "العربية (RTL)";
+"settings.language.ar" = "العربية";
 
 /* WireGuard Config Manager */
-"wg.title" = "ملفات WireGuard";
-"wg.import_file" = "استيراد ملف .conf";
-"wg.paste_clipboard" = "لصق من الحافظة";
-"wg.clear_config" = "حذف الإعداد";
+"wg.title" = "WireGuard VPN";
+"wg.import_file" = "استيراد .conf";
+"wg.paste_clipboard" = "لصق";
+"wg.clear_config" = "حذف";
 "wg.placeholder" = "[Interface]\nPrivateKey = ...\nAddress = 10.66.66.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ...\nEndpoint = vpn.example.com:51820\nAllowedIPs = 0.0.0.0/0, ::/0";
 "wg.valid" = "إعداد WireGuard صالح";
-"wg.invalid" = "إعداد غير صالح";
-"wg.endpoint" = "الخادم (Endpoint)";
+"wg.endpoint" = "الخادم";
 "wg.no_config" = "لا يوجد ملف WireGuard مخصص";
 
-/* Errors & Alerts */
-"error.no_pairing" = "يرجى استيراد ملف .mobiledevicepairing الخاص بآيفونك أولاً من تبويب الإعدادات.";
-"error.no_wg_config" = "لا يوجد ملف WireGuard مخصص لدولة %@. افتح تبويب VPN لاستيراد أو لصق ملف.";
-"error.invalid_ip" = "عنوان IP للجهاز المستهدف غير صالح.";
+/* Errors */
+"error.no_pairing" = "يرجى استيراد ملف .mobiledevicepairing أولاً من زر اقتران أو الإعدادات.";
+"error.no_wg_config" = "لا يوجد ملف WireGuard مخصص لدولة %@. افتح تبويب VPN لإضافته.";
