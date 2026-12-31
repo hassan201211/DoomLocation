@@ -1010,8 +1010,25 @@ final class LocationSpoofer: ObservableObject {
                             return
                         }
 
-                        // Let iOS finish reading the final handshake ACK before tearing down Bonjour
-                        Thread.sleep(forTimeInterval: 0.4)
+                        // Wait for iOS to finish verifying M6 & saving the pairing record
+                        // and close its own end of the TCP connection before we close `clientFd`
+                        // or stop Bonjour (prevents "Internal logic error: Connection was invalidated").
+                        let deadline = Date().addingTimeInterval(4.0)
+                        var drainBuf = [UInt8](repeating: 0, count: 256)
+                        while Date() < deadline {
+                            var dpfd = pollfd(fd: clientFd, events: Int16(POLLIN), revents: 0)
+                            let pr = Darwin.poll(&dpfd, 1, 200)
+                            if pr > 0 {
+                                let n = Darwin.recv(clientFd, &drainBuf, drainBuf.count, 0)
+                                if n <= 0 {
+                                    // Peer (iOS) cleanly closed the socket after saving pairing!
+                                    break
+                                }
+                            } else if pr < 0 {
+                                break
+                            }
+                        }
+
                         PairingNotifier.sendSuccessNotification()
                         Task { @MainActor [weak self] in
                             self?.finishPairingUI(success: true, error: nil)
