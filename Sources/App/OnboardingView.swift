@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Sleek 2-step Welcome & Setup Wizard inspired by iQLocation + DoomGPS Neon Lime aesthetic.
+/// 3-Stage Welcome, Setup Checklist, and On-Device 6-Digit PIN Remote Pairing Wizard.
 struct OnboardingView: View {
     @EnvironmentObject private var l10n: LocalizationController
     @EnvironmentObject private var locationSpoofer: LocationSpoofer
@@ -10,22 +10,48 @@ struct OnboardingView: View {
 
     let onComplete: () -> Void
     var isPresentedAsSheet: Bool = false
+    var initialStep: Int = 0
 
     @State private var step: Int = 0
     @State private var showPairingImporter = false
     @State private var statusBanner: String?
+    @State private var copiedPIN = false
+
+    init(
+        onComplete: @escaping () -> Void,
+        isPresentedAsSheet: Bool = false,
+        initialStep: Int = 0
+    ) {
+        self.onComplete = onComplete
+        self.isPresentedAsSheet = isPresentedAsSheet
+        self.initialStep = initialStep
+        _step = State(initialValue: initialStep)
+    }
 
     var body: some View {
         ZStack {
-            if step == 0 {
+            switch step {
+            case 0:
                 welcomeHeroStep
                     .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading)))
-            } else {
+            case 1:
                 setupChecklistStep
+                    .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+            default:
+                threeStepPinPairingView
                     .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .opacity))
             }
         }
-        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: step)
+        .animation(.spring(response: 0.38, dampingFraction: 0.85), value: step)
+        .onChange(of: locationSpoofer.remotePairingSucceeded) { succeeded in
+            if succeeded {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                onComplete()
+            }
+        }
+        .onDisappear {
+            locationSpoofer.cancelOnDeviceRemotePairing()
+        }
         .fileImporter(
             isPresented: $showPairingImporter,
             allowedContentTypes: [.data, .propertyList, .xml, .item],
@@ -47,18 +73,17 @@ struct OnboardingView: View {
 
     private var welcomeHeroStep: some View {
         VStack(spacing: 0) {
-            // Upper sleek light/obsidian gradient hero
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     HStack(spacing: 8) {
                         Image(systemName: "location.north.fill")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(DoomTheme.obsidian)
-                            .frame(width: 30, height: 30)
-                            .background(DoomTheme.lime, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .frame(width: 32, height: 32)
+                            .background(DoomTheme.lime, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                         Text("DoomGPS")
-                            .font(.system(size: 17, weight: .heavy))
+                            .font(.system(size: 18, weight: .black))
                             .foregroundStyle(Color(hex: 0x0F172A))
                     }
 
@@ -76,9 +101,7 @@ struct OnboardingView: View {
                     }
 
                     if isPresentedAsSheet {
-                        Button {
-                            onComplete()
-                        } label: {
+                        Button { onComplete() } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(Color(hex: 0x0F172A))
@@ -109,7 +132,6 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(hex: 0xF5F7FA).ignoresSafeArea(edges: .top))
 
-            // Lower Obsidian Obsidian Card ("قبل أن تبدأ")
             VStack(alignment: .leading, spacing: 20) {
                 Text(l10n.tr("onboard.before_title"))
                     .font(.system(size: 20, weight: .heavy))
@@ -177,21 +199,19 @@ struct OnboardingView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Button {
-                        step = 0
-                    } label: {
-                        Image(systemName: l10n.isArabic ? "chevron.right" : "chevron.left")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(DoomTheme.textPrimary)
-                            .frame(width: 38, height: 38)
-                            .background(DoomTheme.elevatedSlate, in: Circle())
+                    if initialStep == 0 {
+                        Button { step = 0 } label: {
+                            Image(systemName: l10n.isArabic ? "chevron.right" : "chevron.left")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(DoomTheme.textPrimary)
+                                .frame(width: 38, height: 38)
+                                .background(DoomTheme.elevatedSlate, in: Circle())
+                        }
                     }
 
                     Spacer()
 
-                    Button {
-                        onComplete()
-                    } label: {
+                    Button { onComplete() } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(DoomTheme.textSecondary)
@@ -224,11 +244,7 @@ struct OnboardingView: View {
                                 badge: l10n.tr("onboard.step_dev_status"),
                                 badgeColor: DoomTheme.amber,
                                 actionTitle: l10n.tr("onboard.open_settings"),
-                                action: {
-                                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                                        UIApplication.shared.open(url)
-                                    }
-                                }
+                                action: { openSystemSettings() }
                             )
                             Divider().background(Color.white.opacity(0.08))
 
@@ -258,28 +274,47 @@ struct OnboardingView: View {
                     .padding(.bottom, 24)
                 }
 
-                // Bottom Action Buttons
+                // Bottom Action Buttons (Get 6-Digit PIN OR Import Existing Pairing File)
                 VStack(spacing: 10) {
                     Button {
-                        showPairingImporter = true
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        step = 2
+                        locationSpoofer.startOnDeviceRemotePairing()
                     } label: {
-                        Label(l10n.tr("onboard.btn_import"), systemImage: "doc.badge.plus")
-                            .font(.system(size: 16, weight: .heavy))
+                        Label(l10n.tr("onboard.btn_get_pin"), systemImage: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 16.5, weight: .heavy))
                             .foregroundStyle(DoomTheme.obsidian)
                             .frame(maxWidth: .infinity)
                             .frame(height: 54)
                             .background(DoomTheme.limeButtonGradient, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                            .shadow(color: DoomTheme.lime.opacity(0.42), radius: 14, x: 0, y: 5)
                     }
 
                     HStack(spacing: 10) {
+                        Button {
+                            showPairingImporter = true
+                        } label: {
+                            Text(l10n.tr("onboard.btn_import"))
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundStyle(DoomTheme.textPrimary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(DoomTheme.elevatedSlate, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                                }
+                        }
+
                         Button {
                             let found = locationSpoofer.scanDocumentsFolderForPairingFile()
                             statusBanner = found
                                 ? l10n.tr("settings.pairing.scan_found")
                                 : l10n.tr("settings.pairing.scan_none")
+                            if found { onComplete() }
                         } label: {
                             Text(l10n.tr("onboard.btn_scan"))
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(DoomTheme.cyan)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 48)
@@ -289,11 +324,156 @@ struct OnboardingView: View {
                                         .strokeBorder(DoomTheme.cyan.opacity(0.35), lineWidth: 1)
                                 }
                         }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+            }
+        }
+    }
 
+    // MARK: - Step 2: 3-Step Guided Pairing & Live 6-Digit PIN Screen
+
+    private var threeStepPinPairingView: some View {
+        ZStack {
+            DoomTheme.obsidian.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                HStack {
+                    Button {
+                        locationSpoofer.cancelOnDeviceRemotePairing()
+                        step = 1
+                    } label: {
+                        Image(systemName: l10n.isArabic ? "chevron.right" : "chevron.left")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(DoomTheme.textPrimary)
+                            .frame(width: 38, height: 38)
+                            .background(DoomTheme.elevatedSlate, in: Circle())
+                    }
+
+                    Spacer()
+
+                    Button {
+                        locationSpoofer.cancelOnDeviceRemotePairing()
+                        onComplete()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(DoomTheme.textSecondary)
+                            .frame(width: 38, height: 38)
+                            .background(DoomTheme.elevatedSlate, in: Circle())
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+
+                ScrollView {
+                    VStack(spacing: 22) {
+                        Text(l10n.tr("pair.pin_title"))
+                            .font(.system(size: 28, weight: .black))
+                            .foregroundStyle(DoomTheme.textPrimary)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 6)
+
+                        // Live 6-Digit PIN Box (or Broadcasting Status)
+                        VStack(spacing: 8) {
+                            if let pin = locationSpoofer.livePairingPIN {
+                                Text(pin)
+                                    .font(.system(size: 46, weight: .black, design: .rounded))
+                                    .tracking(4)
+                                    .foregroundStyle(DoomTheme.lime)
+                                    .shadow(color: DoomTheme.lime.opacity(0.45), radius: 14)
+                            } else {
+                                HStack(spacing: 10) {
+                                    ProgressView()
+                                        .tint(DoomTheme.lime)
+                                    Text(l10n.tr("pair.broadcasting"))
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(DoomTheme.lime)
+                                }
+                                .padding(.vertical, 12)
+                            }
+
+                            if let err = locationSpoofer.remotePairingError {
+                                Text(err)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(DoomTheme.coral)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                        .padding(.horizontal, 16)
+                        .doomGlassCard(cornerRadius: 22, borderColor: DoomTheme.lime.opacity(0.45))
+
+                        // 3 Clear Step-by-Step Instructions
+                        VStack(alignment: .leading, spacing: 0) {
+                            guidedStepRow(
+                                number: "1",
+                                title: l10n.tr("pair.guide_1_title"),
+                                detail: l10n.tr("pair.guide_1_desc")
+                            )
+                            Divider().background(Color.white.opacity(0.08))
+
+                            guidedStepRow(
+                                number: "2",
+                                title: l10n.tr("pair.guide_2_title"),
+                                detail: l10n.tr("pair.guide_2_desc")
+                            )
+                            Divider().background(Color.white.opacity(0.08))
+
+                            guidedStepRow(
+                                number: "3",
+                                title: l10n.tr("pair.guide_3_title"),
+                                detail: l10n.tr("pair.guide_3_desc")
+                            )
+                        }
+                        .padding(.horizontal, 16)
+                        .doomGlassCard(cornerRadius: 22)
+
+                        // Waiting indicator
+                        if locationSpoofer.isRemotePairingActive {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .scaleEffect(0.85)
+                                    .tint(DoomTheme.textSecondary)
+                                Text(l10n.tr("pair.waiting"))
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(DoomTheme.textSecondary)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 20)
+                }
+
+                // Bottom Controls
+                VStack(spacing: 10) {
+                    Button {
+                        openSystemSettings()
+                    } label: {
+                        Label(l10n.tr("onboard.open_settings"), systemImage: "gearshape.fill")
+                            .font(.system(size: 16.5, weight: .heavy))
+                            .foregroundStyle(DoomTheme.obsidian)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(DoomTheme.limeButtonGradient, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                    }
+
+                    HStack(spacing: 10) {
                         Button {
-                            onComplete()
+                            if let pin = locationSpoofer.livePairingPIN {
+                                UIPasteboard.general.string = pin.replacingOccurrences(of: " ", with: "")
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                copiedPIN = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                    copiedPIN = false
+                                }
+                            } else {
+                                locationSpoofer.startOnDeviceRemotePairing()
+                            }
                         } label: {
-                            Text(l10n.tr("onboard.btn_continue"))
+                            Text(copiedPIN ? l10n.tr("pair.copied") : (locationSpoofer.livePairingPIN != nil ? l10n.tr("pair.copy_pin") : l10n.tr("pair.retry")))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(DoomTheme.textPrimary)
                                 .frame(maxWidth: .infinity)
@@ -304,12 +484,46 @@ struct OnboardingView: View {
                                         .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
                                 }
                         }
+
+                        Button {
+                            showPairingImporter = true
+                        } label: {
+                            Text(l10n.tr("onboard.btn_import"))
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundStyle(DoomTheme.lime)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
             }
         }
+    }
+
+    private func guidedStepRow(number: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(number)
+                .font(.system(size: 15, weight: .black, design: .rounded))
+                .foregroundStyle(DoomTheme.obsidian)
+                .frame(width: 28, height: 28)
+                .background(DoomTheme.lime, in: Circle())
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(DoomTheme.textPrimary)
+                Text(detail)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(DoomTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 14)
     }
 
     private func checklistRow(
@@ -352,6 +566,12 @@ struct OnboardingView: View {
             }
         }
         .padding(.vertical, 14)
+    }
+
+    private func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
     }
 
     private func handlePairingImport(_ result: Result<[URL], Error>) {

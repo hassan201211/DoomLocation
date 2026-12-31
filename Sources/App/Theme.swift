@@ -96,15 +96,22 @@ extension Color {
     }
 }
 
-/// iOS 26 Liquid Glass floating surface modifier (adapts seamlessly to Dark & Light).
+/// Crystal-clear iOS 26 Liquid Glass floating surface modifier (adapts seamlessly to Dark & Light).
 struct LiquidGlassModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     var cornerRadius: CGFloat = 24
     var borderColor: Color? = nil
-    var lineWidth: CGFloat = 1
+    var lineWidth: CGFloat = 1.15
 
     func body(content: Content) -> some View {
-        let resolvedBorder = borderColor ?? DoomTheme.glassBorder(colorScheme)
+        let specularGradient = LinearGradient(
+            colors: colorScheme == .dark
+                ? [Color.white.opacity(0.36), Color.white.opacity(0.07), Color.white.opacity(0.18)]
+                : [Color.white.opacity(0.95), Color.white.opacity(0.38), Color.white.opacity(0.75)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+
         content
             .background {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -112,19 +119,28 @@ struct LiquidGlassModifier: ViewModifier {
                     .overlay {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .fill(
-                                colorScheme == .dark
-                                    ? Color(hex: 0x101722).opacity(0.62)
-                                    : Color.white.opacity(0.55)
+                                LinearGradient(
+                                    colors: colorScheme == .dark
+                                        ? [Color.white.opacity(0.09), Color(hex: 0x0B1220).opacity(0.24)]
+                                        : [Color.white.opacity(0.42), Color.white.opacity(0.18)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
                             )
                     }
             }
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(resolvedBorder, lineWidth: lineWidth)
+                if let borderColor {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(borderColor, lineWidth: lineWidth)
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(specularGradient, lineWidth: lineWidth)
+                }
             }
             .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14),
-                radius: 18,
+                color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12),
+                radius: 20,
                 x: 0,
                 y: 8
             )

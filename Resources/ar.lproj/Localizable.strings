@@ -36,10 +36,25 @@
 "onboard.step_vpn" = "تشغيل نفق WireGuard VPN";
 "onboard.step_vpn_sub" = "تغيير الدولة والـ IP اختيارياً مع استثناء المسارات المحلية.";
 "onboard.step_vpn_next" = "بعدها";
+"onboard.btn_get_pin" = "أعطني رمز الاقتران (6 أرقام)";
 "onboard.btn_import" = "لدي ملف ربط جاهز";
-"onboard.btn_scan" = "فحص مجلد DoomGPS بالملفات";
+"onboard.btn_scan" = "فحص مجلد الملفات";
 "onboard.btn_continue" = "الدخول إلى الخريطة";
 "onboard.open_settings" = "افتح إعدادات الآيفون";
+
+/* 3-Step Pairing Code Guide */
+"pair.pin_title" = "اكتب هذا الرمز\nفي الإعدادات";
+"pair.broadcasting" = "جاري بث DoomGPS للآيفون...";
+"pair.guide_1_title" = "افتح نمط المطور";
+"pair.guide_1_desc" = "ادخل الإعدادات ← الخصوصية والأمن ← نمط المطور (تأكد إنه مشغّل).";
+"pair.guide_2_title" = "اختر DoomGPS من القائمة";
+"pair.guide_2_desc" = "انزل لقسم الأجهزة الأخرى واضغط على (DoomGPS) للبدء بالاقتران.";
+"pair.guide_3_title" = "اكتب الرمز ثم ارجع هنا";
+"pair.guide_3_desc" = "اكتب الرمز المكوّن من 6 أرقام الظاهر بالأعلى داخل الإعدادات، بعدها ارجع للتطبيق مباشرة.";
+"pair.waiting" = "بانتظار إتمام الاقتران...";
+"pair.copy_pin" = "انسخ الرمز";
+"pair.copied" = "تم النسخ ✓";
+"pair.retry" = "إعادة البث";
 
 /* Bottom Tabs */
 "tab.map" = "الخريطة";
@@ -103,6 +118,10 @@
 
 /* Settings */
 "settings.title" = "الإعدادات";
+"settings.section.developer" = "المطور والمتجر";
+"settings.dev.name" = "المطور: Doom";
+"settings.store.title" = "متجر Doom Plus";
+"settings.store.subtitle" = "المزيد من التطبيقات والأدوات • @doom_plass";
 "settings.section.pairing" = "اقتران الجهاز والنفق الجذري";
 "settings.pairing.ready" = "جاهز لتزييف الموقع";
 "settings.pairing.missing" = "بانتظار ملف الاقتران";

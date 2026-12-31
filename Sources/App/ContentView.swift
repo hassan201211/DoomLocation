@@ -142,7 +142,8 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $showOnboardingSheet) {
             OnboardingView(
                 onComplete: { showOnboardingSheet = false },
-                isPresentedAsSheet: true
+                isPresentedAsSheet: true,
+                initialStep: 1
             )
         }
         .alert(l10n.tr("favorites.add_title"), isPresented: $showSaveFavoriteAlert) {
@@ -316,7 +317,14 @@ struct ContentView: View {
         isHighlighted: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let rim = LinearGradient(
+            colors: colorScheme == .dark
+                ? [Color.white.opacity(0.38), Color.white.opacity(0.08), Color.white.opacity(0.2)]
+                : [Color.white.opacity(0.95), Color.white.opacity(0.4), Color.white.opacity(0.75)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        return Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(isHighlighted ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
@@ -330,16 +338,16 @@ struct ContentView: View {
                             .overlay {
                                 Circle().fill(
                                     colorScheme == .dark
-                                        ? Color(hex: 0x101722).opacity(0.6)
-                                        : Color.white.opacity(0.65)
+                                        ? Color(hex: 0x0B1220).opacity(0.20)
+                                        : Color.white.opacity(0.35)
                                 )
                             }
                     }
                 }
                 .overlay {
-                    Circle().strokeBorder(DoomTheme.glassBorder(colorScheme), lineWidth: 1)
+                    Circle().strokeBorder(rim, lineWidth: 1.15)
                 }
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 10, x: 0, y: 5)
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.12), radius: 12, x: 0, y: 5)
         }
         .buttonStyle(.plain)
     }
@@ -531,15 +539,24 @@ struct ContentView: View {
                             .overlay {
                                 Circle().fill(
                                     colorScheme == .dark
-                                        ? Color(hex: 0x101722).opacity(0.62)
-                                        : Color.white.opacity(0.62)
+                                        ? Color(hex: 0x0B1220).opacity(0.22)
+                                        : Color.white.opacity(0.36)
                                 )
                             }
                     }
                     .overlay {
-                        Circle().strokeBorder(DoomTheme.glassBorder(colorScheme), lineWidth: 1)
+                        Circle().strokeBorder(
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color.white.opacity(0.38), Color.white.opacity(0.08), Color.white.opacity(0.20)]
+                                    : [Color.white.opacity(0.95), Color.white.opacity(0.40), Color.white.opacity(0.75)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.15
+                        )
                     }
-                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14), radius: 16, x: 0, y: 8)
+                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12), radius: 16, x: 0, y: 8)
             }
             .buttonStyle(.plain)
         }

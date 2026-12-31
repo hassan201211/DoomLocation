@@ -36,10 +36,25 @@
 "onboard.step_vpn" = "WireGuard VPN Tunnel";
 "onboard.step_vpn_sub" = "Optional per-country IP switching with local RSD exclusions.";
 "onboard.step_vpn_next" = "Ready";
-"onboard.btn_import" = "Import Pairing File";
+"onboard.btn_get_pin" = "Get 6-Digit Pairing Code";
+"onboard.btn_import" = "I Have a Pairing File";
 "onboard.btn_scan" = "Scan DoomGPS Files Folder";
 "onboard.btn_continue" = "Continue to Map";
 "onboard.open_settings" = "Open iPhone Settings";
+
+/* 3-Step Pairing Code Guide */
+"pair.pin_title" = "Enter This Code\nin Settings";
+"pair.broadcasting" = "Broadcasting DoomGPS to iPhone...";
+"pair.guide_1_title" = "Open Developer Mode";
+"pair.guide_1_desc" = "Go to iPhone Settings -> Privacy & Security -> Developer Mode (make sure it is ON).";
+"pair.guide_2_title" = "Choose DoomGPS";
+"pair.guide_2_desc" = "Under Other Devices (or Developer -> Paired Computers), tap 'DoomGPS' to pair.";
+"pair.guide_3_title" = "Enter the 6-Digit Code";
+"pair.guide_3_desc" = "Type the 6-digit code shown above when prompted, then return straight back here.";
+"pair.waiting" = "Waiting for pairing to complete...";
+"pair.copy_pin" = "Copy Code";
+"pair.copied" = "Copied!";
+"pair.retry" = "Restart Broadcast";
 
 /* Bottom Tabs */
 "tab.map" = "Map";
@@ -103,6 +118,10 @@
 
 /* Settings */
 "settings.title" = "Settings";
+"settings.section.developer" = "Developer & App Store";
+"settings.dev.name" = "Developer: Doom";
+"settings.store.title" = "Doom Plus Store";
+"settings.store.subtitle" = "More iOS Apps & Tools • Telegram @doom_plass";
 "settings.section.pairing" = "Device Pairing & Tunnel";
 "settings.pairing.ready" = "Ready to Spoof Location";
 "settings.pairing.missing" = "Pairing File Required";

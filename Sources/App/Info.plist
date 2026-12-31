@@ -31,12 +31,21 @@
 	<string>$(TUNNEL_BUNDLE_ID)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tg</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_remotepairing-pairable-host._tcp</string>
+		<string>_remotepairing._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>DoomGPS needs local network access to communicate with your iOS device over lockdownd / RSD for GPS location simulation.</string>
+	<string>DoomGPS needs local network access to pair with your iPhone and communicate over lockdownd / RSD for GPS location simulation.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>DoomGPS uses your location to center the map and calculate distance to simulated coordinates.</string>
 	<key>UIApplicationSceneManifest</key>

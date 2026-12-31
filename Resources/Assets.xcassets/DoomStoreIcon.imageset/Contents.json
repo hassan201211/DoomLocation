@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "DoomStoreIcon.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

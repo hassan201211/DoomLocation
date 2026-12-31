@@ -27,6 +27,7 @@ struct SettingsView: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         proBannerCard
+                        developerAndStoreSection
                         pairingSection
                         gpsProAccuracySection
                         motionSimulationSection
@@ -97,7 +98,7 @@ struct SettingsView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme))
 
-                Text("v1.2.0 • iOS 16–26")
+                Text("v1.3.0 • iOS 16–26")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme).opacity(0.8))
             }
@@ -109,6 +110,100 @@ struct SettingsView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(DoomTheme.lime.opacity(0.32), lineWidth: 1)
+        }
+    }
+
+    // MARK: - Developer & App Store Section (@doom_plass)
+
+    private var developerAndStoreSection: some View {
+        sectionContainer(title: l10n.tr("settings.section.developer"), icon: "star.circle.fill") {
+            VStack(spacing: 0) {
+                // Developer Row: Doom (@doom_plass)
+                Button {
+                    openTelegramDeveloper()
+                } label: {
+                    HStack(spacing: 13) {
+                        Image("DoomDevAvatar")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 48, height: 48)
+                            .clipShape(Circle())
+                            .overlay {
+                                Circle().strokeBorder(DoomTheme.lime.opacity(0.65), lineWidth: 1.5)
+                            }
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(l10n.tr("settings.dev.name"))
+                                .font(.system(size: 15.5, weight: .heavy))
+                                .foregroundStyle(DoomTheme.primaryText(colorScheme))
+
+                            HStack(spacing: 5) {
+                                Image(systemName: "paperplane.fill")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(DoomTheme.cyan)
+                                Text("@doom_plass")
+                                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(DoomTheme.cyan)
+                            }
+                        }
+
+                        Spacer()
+
+                        Image(systemName: l10n.isArabic ? "chevron.left" : "chevron.right")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                    }
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+
+                Divider().opacity(0.2).padding(.vertical, 8)
+
+                // Store Row: Doom Plus Store (AppStar style icon -> @doom_plass)
+                Button {
+                    openTelegramDeveloper()
+                } label: {
+                    HStack(spacing: 13) {
+                        Image("DoomStoreIcon")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 48, height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(DoomTheme.lime.opacity(0.55), lineWidth: 1.2)
+                            }
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(l10n.tr("settings.store.title"))
+                                .font(.system(size: 15.5, weight: .heavy))
+                                .foregroundStyle(DoomTheme.primaryText(colorScheme))
+
+                            Text(l10n.tr("settings.store.subtitle"))
+                                .font(.system(size: 12))
+                                .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                        }
+
+                        Spacer()
+
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(DoomTheme.lime)
+                    }
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func openTelegramDeveloper() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if let tgURL = URL(string: "tg://resolve?domain=doom_plass"),
+           UIApplication.shared.canOpenURL(tgURL) {
+            UIApplication.shared.open(tgURL)
+        } else if let webURL = URL(string: "https://t.me/doom_plass") {
+            UIApplication.shared.open(webURL)
         }
     }
 

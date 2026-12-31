@@ -298,6 +298,15 @@ final class LocationSpoofer: ObservableObject {
     @Published private(set) var totalSpoofCount: Int = 0
     @Published private(set) var lastError: String?
 
+    // On-device 6-digit Remote Pairing state (iOS Developer Mode pairing)
+    @Published private(set) var isRemotePairingActive = false
+    @Published private(set) var livePairingPIN: String?
+    @Published private(set) var remotePairingError: String?
+    @Published private(set) var remotePairingSucceeded = false
+
+    private var remotePairingCancelPtr: OpaquePointer?
+    private let pairingQueue = DispatchQueue(label: "com.doom.locationvpn.remotepairing", qos: .userInitiated)
+
     @Published var targetDeviceIP: String {
         didSet {
             AppConstants.sharedDefaults.set(targetDeviceIP, forKey: AppConstants.StorageKey.targetDeviceIP)
@@ -413,6 +422,134 @@ final class LocationSpoofer: ObservableObject {
         isSpoofing = false
         spoofedCoordinate = nil
         refreshPairingFileState()
+    }
+
+    // MARK: - On-Device 6-Digit PIN Remote Pairing (idevice pairable_host_accept)
+
+    private final class PinCallbackBox {
+        let onPin: (String) -> Void
+        init(onPin: @escaping (String) -> Void) { self.onPin = onPin }
+    }
+
+    func startOnDeviceRemotePairing() {
+        cancelOnDeviceRemotePairing()
+
+        isRemotePairingActive = true
+        livePairingPIN = nil
+        remotePairingError = nil
+        remotePairingSucceeded = false
+
+        let cancelPtr = pairable_host_cancel_new()
+        remotePairingCancelPtr = cancelPtr
+
+        let destPath = pairingFileURL.path
+        let box = PinCallbackBox { [weak self] rawPin in
+            let digits = rawPin.filter(\.isNumber)
+            let formatted: String
+            if digits.count == 6 {
+                let idx = digits.index(digits.startIndex, offsetBy: 3)
+                formatted = "\(digits[..<idx]) \(digits[idx...])"
+            } else {
+                formatted = rawPin
+            }
+            Task { @MainActor [weak self] in
+                self?.livePairingPIN = formatted
+            }
+        }
+        let retainedCtx = Unmanaged.passRetained(box).toOpaque()
+
+        pairingQueue.async { [weak self] in
+            defer {
+                Unmanaged<PinCallbackBox>.fromOpaque(retainedCtx).release()
+            }
+
+            let pinCallback: @convention(c) (UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { cPin, ctx in
+                guard let cPin, let ctx else { return }
+                let pinStr = String(cString: cPin)
+                let cbBox = Unmanaged<PinCallbackBox>.fromOpaque(ctx).takeUnretainedValue()
+                cbBox.onPin(pinStr)
+            }
+
+            var rpFilePtr: OpaquePointer?
+            let errPtr: UnsafeMutablePointer<IdeviceFfiError>? = "DoomGPS".withCString { cName in
+                "Mac17,7".withCString { cModel in
+                    pairable_host_accept(
+                        cName,
+                        cModel,
+                        0,
+                        pinCallback,
+                        retainedCtx,
+                        cancelPtr,
+                        nil,
+                        nil,
+                        &rpFilePtr
+                    )
+                }
+            }
+
+            if let errPtr {
+                let msg = errPtr.pointee.message.map { String(cString: $0) } ?? "Remote pairing error"
+                let code = errPtr.pointee.code
+                idevice_error_free(errPtr)
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.releaseCancelToken()
+                    self.isRemotePairingActive = false
+                    if !msg.localizedCaseInsensitiveContains("CanceledByUser") {
+                        self.remotePairingError = "[\(code)] \(msg)"
+                    }
+                }
+                return
+            }
+
+            if let rpFile = rpFilePtr {
+                let writeErr = destPath.withCString { cPath in
+                    rp_pairing_file_write(rpFile, cPath)
+                }
+                rp_pairing_file_free(rpFile)
+
+                if let writeErr {
+                    let msg = writeErr.pointee.message.map { String(cString: $0) } ?? "Failed to write pairing file"
+                    idevice_error_free(writeErr)
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.releaseCancelToken()
+                        self.isRemotePairingActive = false
+                        self.remotePairingError = msg
+                    }
+                    return
+                }
+
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.releaseCancelToken()
+                    AppConstants.sharedDefaults.set("DoomGPS.mobiledevicepairing", forKey: AppConstants.StorageKey.pairingFileMetaName)
+                    AppConstants.sharedDefaults.set(Date(), forKey: AppConstants.StorageKey.pairingFileMetaDate)
+                    self.refreshPairingFileState()
+                    self.isRemotePairingActive = false
+                    self.remotePairingSucceeded = true
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    self?.releaseCancelToken()
+                    self?.isRemotePairingActive = false
+                }
+            }
+        }
+    }
+
+    func cancelOnDeviceRemotePairing() {
+        if let cancelPtr = remotePairingCancelPtr {
+            pairable_host_cancel_signal(cancelPtr)
+        }
+        isRemotePairingActive = false
+    }
+
+    private func releaseCancelToken() {
+        if let cancelPtr = remotePairingCancelPtr {
+            pairable_host_cancel_free(cancelPtr)
+            remotePairingCancelPtr = nil
+        }
     }
 
     // MARK: - Location Simulation API
