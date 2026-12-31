@@ -782,7 +782,7 @@ final class LocationSpoofer: ObservableObject {
         let serviceId = String(cString: cServiceId)
         let txtPlistData = Data(bytes: cTxtPtr, count: txtLen)
         idevice_string_free(cServiceId)
-        idevice_data_free(cTxtPtr, txtLen)
+        idevice_data_free(cTxtPtr, UInt(txtLen))
 
         // Convert XML plist TXT dictionary into NetService TXT record dictionary
         var txtDict: [String: Data] = [:]
