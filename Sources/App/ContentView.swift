@@ -30,6 +30,58 @@ enum DoomTab: Int, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - Real Device GPS Tracker (Centers Map on User's Real Location on Launch)
+
+final class RealLocationTracker: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published private(set) var currentLocation: CLLocationCoordinate2D?
+    @Published private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
+
+    private let manager = CLLocationManager()
+    private var didInitialCenter = false
+    var onInitialFix: ((CLLocationCoordinate2D) -> Void)?
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        authorizationStatus = manager.authorizationStatus
+    }
+
+    func requestAccessAndLocate() {
+        let status = manager.authorizationStatus
+        authorizationStatus = status
+        switch status {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.startUpdatingLocation()
+        default:
+            break
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        DispatchQueue.main.async {
+            self.authorizationStatus = manager.authorizationStatus
+            if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+                manager.startUpdatingLocation()
+            }
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let latest = locations.last else { return }
+        let coord = latest.coordinate
+        DispatchQueue.main.async {
+            self.currentLocation = coord
+            if !self.didInitialCenter {
+                self.didInitialCenter = true
+                self.onInitialFix?(coord)
+            }
+        }
+    }
+}
+
 // MARK: - Main Screen (Locanger PRO + Native iOS 26 Liquid Glass)
 
 struct ContentView: View {
@@ -40,11 +92,16 @@ struct ContentView: View {
     @EnvironmentObject private var vpnManager: VPNManager
     @EnvironmentObject private var locationSpoofer: LocationSpoofer
 
+    @StateObject private var realLocation = RealLocationTracker()
+    @Namespace private var tabGlassNamespace
+
     @State private var activeTab: DoomTab = .map
     @State private var selectedCountry: CountryPreset = CountryPreset.presets[0]
     @State private var targetCoordinate: CLLocationCoordinate2D = CountryPreset.presets[0].coordinate
     @State private var mapRecenterToken = UUID()
-    @State private var selectedPlaceLabel: String = "دبي، الإمارات"
+    @State private var selectedPlaceLabel: String = "الموقع الحقيقي"
+    @State private var isBottomCardExpanded = true
+    @GestureState private var bottomCardDragOffset: CGFloat = 0
 
     // Sheets & Overlays
     @State private var showSearchSheet = false
@@ -112,6 +169,12 @@ struct ContentView: View {
         }
         .onAppear {
             restoreLastCountry()
+            realLocation.onInitialFix = { realCoord in
+                targetCoordinate = realCoord
+                mapRecenterToken = UUID()
+                reverseGeocode(realCoord)
+            }
+            realLocation.requestAccessAndLocate()
         }
         .sheet(isPresented: $showSearchSheet) {
             SearchDestinationsSheet(
@@ -297,6 +360,12 @@ struct ContentView: View {
 
             circularGlassButton(icon: "location.fill", isHighlighted: false) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if let myReal = realLocation.currentLocation {
+                    targetCoordinate = myReal
+                    reverseGeocode(myReal)
+                } else {
+                    realLocation.requestAccessAndLocate()
+                }
                 mapRecenterToken = UUID()
             }
         }
@@ -317,10 +386,20 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Unique DoomGPS Bottom Liquid Glass Control Card
+    // MARK: - Unique DoomGPS Fluid Draggable Liquid Glass Card
 
     private var bottomLocationCard: some View {
         VStack(spacing: 12) {
+            // Sleek drag handle
+            Capsule()
+                .fill(DoomTheme.secondaryText(colorScheme).opacity(0.42))
+                .frame(width: 38, height: 4)
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                        isBottomCardExpanded.toggle()
+                    }
+                }
+
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(selectedPlaceLabel)
@@ -355,79 +434,83 @@ struct ContentView: View {
                 .buttonStyle(.plain)
             }
 
-            // One-Tap Quick Country Jump Strip (Unique DoomGPS feature!)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    ForEach(CountryPreset.presets) { country in
-                        let isSelected = country.id == selectedCountry.id
+            if isBottomCardExpanded {
+                // One-Tap Quick Country Jump Strip
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(CountryPreset.presets) { country in
+                            let isSelected = country.id == selectedCountry.id
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                selectCountry(country)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(country.flag)
+                                        .font(.system(size: 14))
+                                    Text(country.city(isArabic: l10n.isArabic))
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background {
+                                    if isSelected {
+                                        Capsule().fill(DoomTheme.limeButtonGradient)
+                                    } else {
+                                        Capsule().fill(
+                                            colorScheme == .dark
+                                                ? Color.white.opacity(0.09)
+                                                : Color.black.opacity(0.06)
+                                        )
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+
+                // 5 Movement Mode Pills Row
+                HStack(spacing: 5) {
+                    ForEach(MovementMode.allCases) { mode in
+                        let isSelected = settings.movementMode == mode
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            selectCountry(country)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(country.flag)
-                                    .font(.system(size: 14))
-                                Text(country.city(isArabic: l10n.isArabic))
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                                settings.movementMode = mode
+                                if mode != .fixed { showJoystick = true }
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: mode.icon)
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text(l10n.tr(mode.titleKey))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 3)
                             .background {
                                 if isSelected {
-                                    Capsule().fill(DoomTheme.limeButtonGradient)
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(DoomTheme.limeButtonGradient)
                                 } else {
-                                    Capsule().fill(
-                                        colorScheme == .dark
-                                            ? Color.white.opacity(0.09)
-                                            : Color.black.opacity(0.06)
-                                    )
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(
+                                            colorScheme == .dark
+                                                ? Color.white.opacity(0.08)
+                                                : Color.black.opacity(0.05)
+                                        )
                                 }
                             }
                         }
                         .buttonStyle(.plain)
                     }
                 }
-            }
-
-            // 5 Movement Mode Pills Row
-            HStack(spacing: 5) {
-                ForEach(MovementMode.allCases) { mode in
-                    let isSelected = settings.movementMode == mode
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                            settings.movementMode = mode
-                            if mode != .fixed { showJoystick = true }
-                        }
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: mode.icon)
-                                .font(.system(size: 10.5, weight: .bold))
-                            Text(l10n.tr(mode.titleKey))
-                                .font(.system(size: 11, weight: .bold))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 3)
-                        .background {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(DoomTheme.limeButtonGradient)
-                            } else {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(
-                                        colorScheme == .dark
-                                            ? Color.white.opacity(0.08)
-                                            : Color.black.opacity(0.05)
-                                    )
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
             // Primary Signature Emerald-Cyan CTA Button
@@ -467,7 +550,24 @@ struct ContentView: View {
         .doomGlassCard(
             cornerRadius: 26,
             borderColor: isSessionActive ? DoomTheme.lime.opacity(0.70) : nil,
-            lineWidth: isSessionActive ? 1.5 : 1.0
+            lineWidth: isSessionActive ? 1.5 : 1.0,
+            interactive: true
+        )
+        .offset(y: max(-14, min(28, bottomCardDragOffset * 0.25)))
+        .gesture(
+            DragGesture(minimumDistance: 10)
+                .updating($bottomCardDragOffset) { value, state, _ in
+                    state = value.translation.height
+                }
+                .onEnded { value in
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                        if value.translation.height > 36 {
+                            isBottomCardExpanded = false
+                        } else if value.translation.height < -28 {
+                            isBottomCardExpanded = true
+                        }
+                    }
+                }
         )
     }
 
@@ -481,7 +581,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Native Liquid Glass 3-Tab Capsule + Separate Circular Search Button
+    // MARK: - Native Fluid Morphing Liquid Glass 3-Tab Capsule + Circular Search Button
 
     private var bottomLiquidDock: some View {
         HStack(spacing: 12) {
@@ -490,7 +590,7 @@ struct ContentView: View {
                     let isSelected = activeTab == tab
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
                             activeTab = tab
                         }
                     } label: {
@@ -511,9 +611,10 @@ struct ContentView: View {
                                 Capsule()
                                     .fill(
                                         colorScheme == .dark
-                                            ? Color.white.opacity(0.14)
+                                            ? Color.white.opacity(0.16)
                                             : Color.black.opacity(0.08)
                                     )
+                                    .matchedGeometryEffect(id: "doomActiveTabGlass", in: tabGlassNamespace)
                             }
                         }
                     }
@@ -570,7 +671,10 @@ struct ContentView: View {
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         targetCoordinate = coord
         selectedPlaceLabel = formattedCoordinates(coord)
+        reverseGeocode(coord)
+    }
 
+    private func reverseGeocode(_ coord: CLLocationCoordinate2D) {
         let location = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
         CLGeocoder().reverseGeocodeLocation(location) { placemarks, _ in
             guard let place = placemarks?.first else { return }
@@ -1135,6 +1239,7 @@ struct InteractiveMapCanvas: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let mapView = MKMapView(frame: .zero)
         mapView.delegate = context.coordinator
+        mapView.showsUserLocation = true
         mapView.showsCompass = false
         mapView.showsScale = false
         applyStyle(to: mapView)

@@ -101,7 +101,7 @@ struct SettingsView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme))
 
-                Text("v1.6.0 • Build 7")
+                Text("v1.7.0 • Build 8")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme).opacity(0.75))
             }
@@ -229,11 +229,26 @@ struct SettingsView: View {
 
             Divider().opacity(0.18).padding(.vertical, 5)
 
-            // Internal VPN Tunnel toggle (switches between Combined VPN+GPS and GPS Only)
+            // Internal VPN Tunnel toggle (starts Local Loopback 10.7.0.1 or WireGuard)
             Toggle(isOn: Binding(
-                get: { settings.operationMode == .combined },
+                get: { vpnManager.isActiveOrConnecting },
                 set: { enabled in
-                    settings.operationMode = enabled ? .combined : .gpsOnly
+                    Task {
+                        if enabled {
+                            if let wg = favoritesStore.config(for: selectedCountry.id) {
+                                try? await vpnManager.connect(
+                                    configText: wg,
+                                    country: selectedCountry,
+                                    excludeLocalLoopback: settings.excludeLocalLoopback,
+                                    customDeviceIP: locationSpoofer.targetDeviceIP
+                                )
+                            } else {
+                                try? await vpnManager.connectLocalLoopback()
+                            }
+                        } else {
+                            vpnManager.disconnect()
+                        }
+                    }
                 }
             )) {
                 HStack(spacing: 12) {
@@ -248,10 +263,10 @@ struct SettingsView: View {
                             .foregroundStyle(DoomTheme.primaryText(colorScheme))
 
                         Text(vpnManager.isConnected
-                             ? l10n.tr("status.vpn_connected")
+                             ? "\(l10n.tr("status.vpn_connected")) (\(vpnManager.activeEndpointHost ?? "10.7.0.1"))"
                              : l10n.tr("settings.wireguard.configured_count", favoritesStore.configuredCountryCount, CountryPreset.presets.count))
                             .font(.system(size: 11.5))
-                            .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                            .foregroundStyle(vpnManager.isConnected ? DoomTheme.lime : DoomTheme.secondaryText(colorScheme))
                     }
                 }
             }

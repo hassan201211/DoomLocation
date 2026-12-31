@@ -39,6 +39,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var shouldExcludeLocalLoopback = true
     private var customExcludedIP: String?
     private var activeCountryCode: String?
+    private var isLocalLoopbackMode = false
 
     private lazy var adapter: WireGuardAdapter = {
         WireGuardAdapter(with: self) { [weak self] logLevel, message in
@@ -63,6 +64,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
               let providerConfig = proto.providerConfiguration else {
             completionHandler(DoomTunnelError.missingProtocolConfiguration)
+            return
+        }
+
+        isLocalLoopbackMode = (providerConfig[AppConstants.TunnelConfigKey.isLocalLoopbackOnly] as? Bool) ?? false
+        if isLocalLoopbackMode {
+            startLocalLoopbackTunnel(completionHandler: completionHandler)
             return
         }
 
@@ -127,11 +134,44 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         completionHandler: @escaping () -> Void
     ) {
         logger.info("Stopping DoomLocation tunnel (reason: \(reason.rawValue))")
+        if isLocalLoopbackMode {
+            isLocalLoopbackMode = false
+            completionHandler()
+            return
+        }
         adapter.stop { [weak self] error in
             if let error {
                 self?.logger.error("Error stopping WireGuard adapter: \(error.localizedDescription, privacy: .public)")
             }
             completionHandler()
+        }
+    }
+
+    /// Lightweight local loopback tunnel (10.7.0.1) so on-device RSD/lockdown traffic
+    /// works even without an external WireGuard server or Wi-Fi hairpinning.
+    private func startLocalLoopbackTunnel(completionHandler: @escaping (Error?) -> Void) {
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "10.7.0.1")
+        let ipv4 = NEIPv4Settings(addresses: ["10.7.0.1"], subnetMasks: ["255.255.255.0"])
+        ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "10.7.0.1", subnetMask: "255.255.255.255")]
+        settings.ipv4Settings = ipv4
+        settings.mtu = 1500
+
+        super.setTunnelNetworkSettings(settings) { [weak self] error in
+            if let error {
+                self?.logger.error("Local loopback tunnel settings failed: \(error.localizedDescription, privacy: .public)")
+                completionHandler(error)
+                return
+            }
+            self?.logger.info("Local loopback tunnel active on 10.7.0.1")
+            completionHandler(nil)
+            self?.drainLoopbackPackets()
+        }
+    }
+
+    private func drainLoopbackPackets() {
+        packetFlow.readPackets { [weak self] _, _ in
+            guard let self, self.isLocalLoopbackMode else { return }
+            self.drainLoopbackPackets()
         }
     }
 

@@ -43,6 +43,9 @@ struct OnboardingView: View {
             }
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.85), value: step)
+        .onAppear {
+            locationSpoofer.requestNotificationPermission()
+        }
         .onChange(of: locationSpoofer.remotePairingSucceeded) { succeeded in
             if succeeded {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)

@@ -33,6 +33,7 @@ enum AppConstants {
         static let countryName = "countryName"
         static let excludeLocalLoopback = "excludeLocalLoopback"
         static let customExcludedIP = "customExcludedIP"
+        static let isLocalLoopbackOnly = "isLocalLoopbackOnly"
     }
 
     /// Keys persisted in `UserDefaults`.

@@ -145,23 +145,35 @@ private enum PairingNotifier {
     }
 }
 
-// MARK: - Bonjour Discovery for `_remotepairing._tcp.` (for RPPairing Tunnel)
+// MARK: - Bonjour Discovery for `_remotepairing._tcp.` & `_remoted._tcp.` (with Peer-to-Peer + Loopback fallback)
 
 private final class RemotePairingDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    private let browser = NetServiceBrowser()
+    private var browsers: [NetServiceBrowser] = []
     private var resolvingServices: [NetService] = []
     private var continuation: CheckedContinuation<[Data], Never>?
     private var resolvedAddresses: [Data] = []
     private var timeoutWorkItem: DispatchWorkItem?
 
-    func discoverAddresses(timeout: TimeInterval = 4.0) async -> [Data] {
+    func discoverAddresses(timeout: TimeInterval = 5.5) async -> [Data] {
         await withCheckedContinuation { cont in
             DispatchQueue.main.async {
                 self.continuation = cont
                 self.resolvedAddresses = []
                 self.resolvingServices = []
-                self.browser.delegate = self
-                self.browser.searchForServices(ofType: "_remotepairing._tcp.", inDomain: "local.")
+                self.browsers = []
+
+                let serviceTypes = [
+                    "_remotepairing._tcp.",
+                    "_remotepairing-manual-pairing._tcp.",
+                    "_remoted._tcp."
+                ]
+                for type in serviceTypes {
+                    let b = NetServiceBrowser()
+                    b.includesPeerToPeer = true
+                    b.delegate = self
+                    b.searchForServices(ofType: type, inDomain: "local.")
+                    self.browsers.append(b)
+                }
 
                 let work = DispatchWorkItem { [weak self] in
                     self?.finish()
@@ -174,13 +186,36 @@ private final class RemotePairingDiscovery: NSObject, NetServiceBrowserDelegate,
 
     func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
         resolvingServices.append(service)
+        service.includesPeerToPeer = true
         service.delegate = self
-        service.resolve(withTimeout: 3.0)
+        service.resolve(withTimeout: 4.0)
     }
 
     func netServiceDidResolveAddress(_ sender: NetService) {
+        var collected: [Data] = []
         if let addrs = sender.addresses, !addrs.isEmpty {
-            resolvedAddresses.append(contentsOf: addrs)
+            collected.append(contentsOf: addrs)
+        }
+        // Also synthesize localhost IPv4 & IPv6 candidates on the resolved port for reliable on-device loopback
+        if sender.port > 0 {
+            let portBE = UInt16(sender.port).bigEndian
+            var v4 = sockaddr_in()
+            v4.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            v4.sin_family = sa_family_t(AF_INET)
+            v4.sin_port = portBE
+            _ = "127.0.0.1".withCString { inet_pton(AF_INET, $0, &v4.sin_addr) }
+            collected.append(withUnsafeBytes(of: &v4) { Data($0) })
+
+            var v6 = sockaddr_in6()
+            v6.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+            v6.sin6_family = sa_family_t(AF_INET6)
+            v6.sin6_port = portBE
+            v6.sin6_addr = in6addr_loopback
+            collected.append(withUnsafeBytes(of: &v6) { Data($0) })
+        }
+
+        if !collected.isEmpty {
+            resolvedAddresses.append(contentsOf: collected)
             finish()
         }
     }
@@ -188,12 +223,31 @@ private final class RemotePairingDiscovery: NSObject, NetServiceBrowserDelegate,
     private func finish() {
         timeoutWorkItem?.cancel()
         timeoutWorkItem = nil
-        browser.stop()
+        browsers.forEach { $0.stop() }
+        browsers.removeAll()
         resolvingServices.forEach { $0.stop() }
         resolvingServices.removeAll()
         if let cont = continuation {
             continuation = nil
             cont.resume(returning: resolvedAddresses)
+        }
+    }
+}
+
+private final class BonjourPublishRetryDelegate: NSObject, NetServiceDelegate {
+    private var retriesRemaining = 3
+    private let shouldContinue: () -> Bool
+
+    init(shouldContinue: @escaping () -> Bool) {
+        self.shouldContinue = shouldContinue
+    }
+
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        guard retriesRemaining > 0, shouldContinue() else { return }
+        retriesRemaining -= 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self, weak sender] in
+            guard let self, let sender, self.shouldContinue() else { return }
+            sender.publish()
         }
     }
 }
@@ -579,6 +633,7 @@ final class LocationSpoofer: ObservableObject {
     }
 
     private var activeNetService: NetService?
+    private var publishDelegate: BonjourPublishRetryDelegate?
     private var activeListenFd: Int32 = -1
     private let cancelFlag = AtomicCancelFlag()
     private let pairingQueue = DispatchQueue(label: "com.doom.locationvpn.remotepairing", qos: .userInitiated)
@@ -837,18 +892,27 @@ final class LocationSpoofer: ObservableObject {
         let assignedPort = Int32(UInt16(bigEndian: boundAddr.sin6_port))
         activeListenFd = listenFd
 
-        // 3. Publish via Apple's native Bonjour (mDNSResponder) so iOS Developer Mode resolves IP+port instantly!
+        // 3. Publish via Apple's native Bonjour (mDNSResponder) with automatic first-try retry
         let netService = NetService(
             domain: "local.",
             type: "_remotepairing-pairable-host._tcp.",
             name: serviceId,
             port: assignedPort
         )
+        let retryDelegate = BonjourPublishRetryDelegate { !localCancelFlag.isCanceled }
+        publishDelegate = retryDelegate
+        netService.delegate = retryDelegate
         netService.includesPeerToPeer = true
         netService.setTXTRecord(NetService.data(fromTXTRecord: txtDict))
         netService.schedule(in: .main, forMode: .common)
         netService.publish()
         activeNetService = netService
+
+        // Re-announce once after 1.2s in case iOS Local Network permission dialog just completed
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self, weak netService] in
+            guard let self, let netService, self.activeNetService === netService, !localCancelFlag.isCanceled else { return }
+            netService.setTXTRecord(NetService.data(fromTXTRecord: txtDict))
+        }
 
         let destPath = rpPairingFileURL.path
         let box = PinCallbackBox { [weak self] rawPin in
@@ -970,6 +1034,7 @@ final class LocationSpoofer: ObservableObject {
             service.remove(from: .main, forMode: .common)
             activeNetService = nil
         }
+        publishDelegate = nil
         activeListenFd = -1
     }
 
@@ -997,7 +1062,7 @@ final class LocationSpoofer: ObservableObject {
         var rpAddresses: [Data] = []
         if hasRPPairingFile {
             let discovery = RemotePairingDiscovery()
-            rpAddresses = await discovery.discoverAddresses(timeout: 3.5)
+            rpAddresses = await discovery.discoverAddresses(timeout: 5.5)
         }
 
         do {

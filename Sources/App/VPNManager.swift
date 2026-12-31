@@ -102,6 +102,44 @@ final class VPNManager: ObservableObject {
         status = manager.connection.status
     }
 
+    func connectLocalLoopback() async throws {
+        lastError = nil
+        isTransitioning = true
+        defer { isTransitioning = false }
+
+        if tunnelManager == nil {
+            await loadOrCreateManager()
+        }
+        guard let manager = tunnelManager else {
+            throw VPNManagerError.managerUnavailable
+        }
+
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = AppConstants.tunnelBundleID
+        proto.serverAddress = "10.7.0.1"
+        proto.providerConfiguration = [
+            AppConstants.TunnelConfigKey.isLocalLoopbackOnly: true,
+            AppConstants.TunnelConfigKey.countryCode: "LOCAL",
+            AppConstants.TunnelConfigKey.countryName: "DoomGPS Local Tunnel"
+        ]
+
+        manager.protocolConfiguration = proto
+        manager.localizedDescription = "DoomGPS Local Tunnel"
+        manager.isEnabled = true
+
+        try await manager.saveToPreferences()
+        try await manager.loadFromPreferences()
+
+        guard let session = manager.connection as? NETunnelProviderSession else {
+            throw VPNManagerError.sessionUnavailable
+        }
+
+        try session.startTunnel(options: nil)
+        activeCountryCode = "LOCAL"
+        activeEndpointHost = "10.7.0.1"
+        status = manager.connection.status
+    }
+
     func disconnect() {
         lastError = nil
         tunnelManager?.connection.stopVPNTunnel()
