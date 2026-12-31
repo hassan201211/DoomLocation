@@ -73,18 +73,23 @@ jobs:
           ls -lh Vendor/IDevice/include/idevice.h Vendor/IDevice/lib/libidevice_ffi.a
           lipo -info Vendor/IDevice/lib/libidevice_ffi.a
 
-      - name: Build WireGuardKitGo Static Library (libwg-go.a)
+      - name: Clone WireGuardKit, Patch Package.swift & Build libwg-go.a
         run: |
           set -euo pipefail
-          rm -rf /tmp/wireguard-apple
-          git clone --depth 1 https://github.com/WireGuard/wireguard-apple.git /tmp/wireguard-apple
+          rm -rf Vendor/WireGuardKit
+          git clone --depth 1 https://github.com/WireGuard/wireguard-apple.git Vendor/WireGuardKit
+
+          # Fix upstream WireGuard/wireguard-apple Package.swift for Xcode 26+
+          # (.macOS(.v12) and .iOS(.v15) require swift-tools-version:5.5)
+          sed -i '' '1s/swift-tools-version:5.3/swift-tools-version:5.5/' Vendor/WireGuardKit/Package.swift
+          head -n 12 Vendor/WireGuardKit/Package.swift
 
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           CLANG_BIN="$(xcrun --sdk iphoneos --find clang)"
 
           mkdir -p "${GITHUB_WORKSPACE}/Vendor/WireGuardGo/lib"
 
-          pushd /tmp/wireguard-apple/Sources/WireGuardKitGo
+          pushd Vendor/WireGuardKit/Sources/WireGuardKitGo
           CC="${CLANG_BIN}" \
           CGO_ENABLED=1 \
           GOOS=ios \

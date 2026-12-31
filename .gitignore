@@ -7,9 +7,10 @@ Payload/
 *.ipa
 *.xcarchive
 
-# Compiled vendor static libs (built in CI)
+# Compiled vendor static libs & CI checkouts
 Vendor/IDevice/lib/*.a
 Vendor/WireGuardGo/lib/*.a
+Vendor/WireGuardKit/
 
 # macOS / Windows metadata
 .DS_Store

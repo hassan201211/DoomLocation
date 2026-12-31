@@ -27,8 +27,7 @@ settings:
 
 packages:
   WireGuardKit:
-    url: https://github.com/WireGuard/wireguard-apple
-    branch: master
+    path: Vendor/WireGuardKit
 
 targets:
   DoomLocation:
