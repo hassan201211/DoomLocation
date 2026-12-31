@@ -31,10 +31,10 @@
 "onboard.step_dev_sub" = "خيار من Apple يجب أن يكون مشغّلاً لتزييف الموقع.";
 "onboard.step_dev_status" = "تأكد منه";
 "onboard.step_pair" = "ربط الهاتف بالتطبيق";
-"onboard.step_pair_sub" = "استورد ملف .mobiledevicepairing أو ضعه في الملفات ← DoomGPS.";
+"onboard.step_pair_sub" = "يتم الربط تلقائياً برمز من 6 أرقام عبر إشعار مباشر — بدون كمبيوتر أو أي ملفات.";
 "onboard.step_pair_now" = "الآن";
-"onboard.step_vpn" = "تشغيل نفق WireGuard VPN";
-"onboard.step_vpn_sub" = "تغيير الدولة والـ IP اختيارياً مع استثناء المسارات المحلية.";
+"onboard.step_vpn" = "نفق الاتصال الداخلي";
+"onboard.step_vpn_sub" = "يعمل تلقائياً من داخل التطبيق بدون أي إعدادات أو ملفات خارجية.";
 "onboard.step_vpn_next" = "بعدها";
 "onboard.btn_get_pin" = "أعطني رمز الاقتران (6 أرقام)";
 "onboard.btn_import" = "لدي ملف ربط جاهز";
@@ -125,10 +125,12 @@
 "settings.store.subtitle" = "المزيد من التطبيقات والأدوات • @doom_plass";
 "settings.section.pairing" = "اقتران الجهاز والنفق الجذري";
 "settings.pairing.ready" = "جاهز لتزييف الموقع";
+"settings.pairing.connected_sub" = "مرتبط تلقائياً برمز الاقتران — بدون ملفات";
 "settings.pairing.missing" = "بانتظار اقتران الجهاز";
-"settings.pairing.tap_to_pair" = "اضغط إعادة اقتران الجهاز بالأسفل للربط بالرمز";
+"settings.pairing.tap_to_pair" = "اضغط اقتران الجهاز بالأسفل للربط بالرمز خلال ثواني";
 "settings.pairing.open_wizard" = "إعادة اقتران الجهاز (Remote Pairing)";
 "settings.tunnel.toggle_title" = "نفق الاتصال الداخلي (VPN)";
+"settings.tunnel.off_sub" = "نفق محلي مدمج (10.7.0.1) — تشغيل بضغطة واحدة";
 "settings.pairing.replace" = "استيراد / استبدال ملف الاقتران";
 "settings.pairing.delete" = "حذف ملف الاقتران";
 "settings.pairing.device_ip" = "عنوان IP الجهاز (Lockdown)";

@@ -101,7 +101,7 @@ struct SettingsView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme))
 
-                Text("v1.7.0 • Build 8")
+                Text("v1.8.0 • Build 9")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(DoomTheme.secondaryText(colorScheme).opacity(0.75))
             }
@@ -197,7 +197,9 @@ struct SettingsView: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(DoomTheme.primaryText(colorScheme))
 
-                    Text(locationSpoofer.pairingFileName ?? l10n.tr("settings.pairing.tap_to_pair"))
+                    Text(locationSpoofer.hasPairingFile
+                         ? l10n.tr("settings.pairing.connected_sub")
+                         : l10n.tr("settings.pairing.tap_to_pair"))
                         .font(.system(size: 12))
                         .foregroundStyle(DoomTheme.secondaryText(colorScheme))
                 }
@@ -207,7 +209,7 @@ struct SettingsView: View {
 
             Divider().opacity(0.18).padding(.vertical, 5)
 
-            // Remote Pairing (6-Digit Code Wizard)
+            // Remote Pairing (Automatic 6-Digit Code Wizard — Zero Manual Files!)
             settingsActionRow(
                 icon: "arrow.triangle.2.circlepath",
                 iconColor: DoomTheme.lime,
@@ -218,18 +220,7 @@ struct SettingsView: View {
 
             Divider().opacity(0.18).padding(.vertical, 5)
 
-            // Import existing pairing file (compact row)
-            settingsActionRow(
-                icon: "doc.badge.plus",
-                iconColor: DoomTheme.cyan,
-                title: l10n.tr("settings.pairing.replace")
-            ) {
-                showPairingImporter = true
-            }
-
-            Divider().opacity(0.18).padding(.vertical, 5)
-
-            // Internal VPN Tunnel toggle (starts Local Loopback 10.7.0.1 or WireGuard)
+            // Internal VPN Tunnel toggle (starts Local Loopback 10.7.0.1 automatically!)
             Toggle(isOn: Binding(
                 get: { vpnManager.isActiveOrConnecting },
                 set: { enabled in
@@ -264,7 +255,7 @@ struct SettingsView: View {
 
                         Text(vpnManager.isConnected
                              ? "\(l10n.tr("status.vpn_connected")) (\(vpnManager.activeEndpointHost ?? "10.7.0.1"))"
-                             : l10n.tr("settings.wireguard.configured_count", favoritesStore.configuredCountryCount, CountryPreset.presets.count))
+                             : l10n.tr("settings.tunnel.off_sub"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(vpnManager.isConnected ? DoomTheme.lime : DoomTheme.secondaryText(colorScheme))
                     }
@@ -272,17 +263,6 @@ struct SettingsView: View {
             }
             .tint(DoomTheme.lime)
             .padding(.vertical, 4)
-
-            Divider().opacity(0.18).padding(.vertical, 5)
-
-            // Manage WireGuard configs sheet
-            settingsActionRow(
-                icon: "network",
-                iconColor: DoomTheme.lime,
-                title: l10n.tr("settings.wireguard.manage_all")
-            ) {
-                onOpenWireGuard()
-            }
         }
     }
 

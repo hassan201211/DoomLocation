@@ -264,10 +264,8 @@ struct OnboardingView: View {
                             checklistRow(
                                 title: l10n.tr("onboard.step_vpn"),
                                 subtitle: l10n.tr("onboard.step_vpn_sub"),
-                                badge: favoritesStore.configuredCountryCount > 0
-                                    ? "\(favoritesStore.configuredCountryCount)"
-                                    : l10n.tr("onboard.step_vpn_next"),
-                                badgeColor: favoritesStore.configuredCountryCount > 0 ? DoomTheme.lime : DoomTheme.textSecondary
+                                badge: l10n.tr("onboard.step_vpn_next"),
+                                badgeColor: DoomTheme.lime
                             )
                         }
                         .padding(.horizontal, 16)
@@ -277,7 +275,7 @@ struct OnboardingView: View {
                     .padding(.bottom, 24)
                 }
 
-                // Bottom Action Buttons (Get 6-Digit PIN OR Import Existing Pairing File)
+                // Clean Single-CTA Bottom Controls (Zero confusing file prompts for customer!)
                 VStack(spacing: 10) {
                     Button {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -293,40 +291,14 @@ struct OnboardingView: View {
                             .shadow(color: DoomTheme.lime.opacity(0.42), radius: 14, x: 0, y: 5)
                     }
 
-                    HStack(spacing: 10) {
-                        Button {
-                            showPairingImporter = true
-                        } label: {
-                            Text(l10n.tr("onboard.btn_import"))
-                                .font(.system(size: 13.5, weight: .bold))
-                                .foregroundStyle(DoomTheme.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 48)
-                                .background(DoomTheme.elevatedSlate, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                                }
-                        }
-
-                        Button {
-                            let found = locationSpoofer.scanDocumentsFolderForPairingFile()
-                            statusBanner = found
-                                ? l10n.tr("settings.pairing.scan_found")
-                                : l10n.tr("settings.pairing.scan_none")
-                            if found { onComplete() }
-                        } label: {
-                            Text(l10n.tr("onboard.btn_scan"))
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundStyle(DoomTheme.cyan)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 48)
-                                .background(DoomTheme.elevatedSlate, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                        .strokeBorder(DoomTheme.cyan.opacity(0.35), lineWidth: 1)
-                                }
-                        }
+                    Button {
+                        onComplete()
+                    } label: {
+                        Text(l10n.tr("onboard.btn_continue"))
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(DoomTheme.textSecondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -481,41 +453,28 @@ struct OnboardingView: View {
                             .background(DoomTheme.limeButtonGradient, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                     }
 
-                    HStack(spacing: 10) {
-                        Button {
-                            if let pin = locationSpoofer.livePairingPIN {
-                                UIPasteboard.general.string = pin.replacingOccurrences(of: " ", with: "")
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                copiedPIN = true
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                    copiedPIN = false
-                                }
-                            } else {
-                                locationSpoofer.startOnDeviceRemotePairing()
+                    Button {
+                        if let pin = locationSpoofer.livePairingPIN {
+                            UIPasteboard.general.string = pin.replacingOccurrences(of: " ", with: "")
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            copiedPIN = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                copiedPIN = false
                             }
-                        } label: {
-                            Text(copiedPIN ? l10n.tr("pair.copied") : (locationSpoofer.livePairingPIN != nil ? l10n.tr("pair.copy_pin") : l10n.tr("pair.retry")))
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(DoomTheme.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 48)
-                                .background(DoomTheme.elevatedSlate, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                                }
+                        } else {
+                            locationSpoofer.startOnDeviceRemotePairing()
                         }
-
-                        Button {
-                            showPairingImporter = true
-                        } label: {
-                            Text(l10n.tr("onboard.btn_import"))
-                                .font(.system(size: 13.5, weight: .bold))
-                                .foregroundStyle(DoomTheme.lime)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 48)
-                                .background(DoomTheme.lime.opacity(0.14), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                        }
+                    } label: {
+                        Text(copiedPIN ? l10n.tr("pair.copied") : (locationSpoofer.livePairingPIN != nil ? l10n.tr("pair.copy_pin") : l10n.tr("pair.retry")))
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(DoomTheme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(DoomTheme.elevatedSlate, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                            }
                     }
                 }
                 .padding(.horizontal, 20)
