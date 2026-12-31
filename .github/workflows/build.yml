@@ -131,7 +131,7 @@ jobs:
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
             build
 
-      - name: Package Unsigned IPAs (Full VPN + Lite GPS-Only)
+      - name: Package Single Combined DoomGPS-unsigned.ipa
         run: |
           set -euo pipefail
           PRODUCTS_DIR="build/DerivedData/Build/Products/Release-iphoneos"
@@ -144,10 +144,7 @@ jobs:
             exit 1
           fi
 
-          mkdir -p dist
-
-          # 1) Full IPA (GPS + WireGuard Network Extension)
-          rm -rf Payload dist/DoomGPS-Full-VPN-unsigned.ipa
+          rm -rf Payload DoomGPS-unsigned.ipa
           mkdir -p Payload
           cp -R "${APP_PATH}" Payload/
 
@@ -160,7 +157,7 @@ jobs:
           find Payload -name "_CodeSignature" -type d -exec rm -rf {} +
           find Payload -name "embedded.mobileprovision" -type f -delete
 
-          echo "=== Full App Structure ==="
+          echo "=== Combined App Structure ==="
           ls -la Payload/DoomGPS.app
           ls -la Payload/DoomGPS.app/PlugIns || true
 
@@ -169,17 +166,12 @@ jobs:
           echo "=== Verify Tunnel Info.plist (NSExtension) ==="
           plutil -p Payload/DoomGPS.app/PlugIns/DoomTunnelExtension.appex/Info.plist | grep -E "NSExtensionPointIdentifier|NSExtensionPrincipalClass"
 
-          zip -r -y dist/DoomGPS-Full-VPN-unsigned.ipa Payload
+          zip -r -y DoomGPS-unsigned.ipa Payload
+          ls -lh DoomGPS-unsigned.ipa
 
-          # 2) Lite IPA (GPS-Only, no Network Extension — installs with ANY free/basic cert)
-          rm -rf Payload/DoomGPS.app/PlugIns dist/DoomGPS-Lite-GPSOnly-unsigned.ipa
-          zip -r -y dist/DoomGPS-Lite-GPSOnly-unsigned.ipa Payload
-
-          ls -lh dist/
-
-      - name: Upload Unsigned IPAs Artifact
+      - name: Upload DoomGPS-unsigned.ipa Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DoomGPS-unsigned-ipas
-          path: dist/*.ipa
+          name: DoomGPS-unsigned-ipa
+          path: DoomGPS-unsigned.ipa
           retention-days: 30
