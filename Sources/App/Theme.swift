@@ -26,10 +26,10 @@ enum DoomTheme {
     static let deepSlate = Color(hex: 0x131720)
     static let elevatedSlate = Color(hex: 0x1B212E)
 
-    // Locanger Neon Lime Accent
-    static let lime = Color(hex: 0x9BE831)
-    static let limeBright = Color(hex: 0xB8F552)
-    static let limeDeep = Color(hex: 0x6BB812)
+    // DoomGPS Signature Cyber Emerald-Mint + Electric Cyan Accent
+    static let lime = Color(hex: 0x00E896)
+    static let limeBright = Color(hex: 0x34F5B2)
+    static let limeDeep = Color(hex: 0x059669)
 
     // Semantic Accents
     static let coral = Color(hex: 0xFB5B47)
@@ -67,9 +67,9 @@ enum DoomTheme {
         scheme == .dark ? Color.white.opacity(0.22) : Color.white.opacity(0.90)
     }
 
-    // Gradients
+    // DoomGPS Signature Emerald-to-Cyan Gradients
     static let limeButtonGradient = LinearGradient(
-        colors: [Color(hex: 0xA8F03A), Color(hex: 0x8CE020)],
+        colors: [Color(hex: 0x00F5A0), Color(hex: 0x00D9F5)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )

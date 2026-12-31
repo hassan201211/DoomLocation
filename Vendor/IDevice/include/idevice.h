@@ -110,10 +110,35 @@ struct IdeviceFfiError *location_simulation_set(struct LocationSimulationHandle 
 struct IdeviceFfiError *location_simulation_clear(struct LocationSimulationHandle *handle);
 
 typedef struct PairableHostCancel PairableHostCancel;
+typedef struct PairableHostHandle PairableHostHandle;
 typedef struct RpPairingFileHandle RpPairingFileHandle;
 typedef struct RpPairingPeerDeviceC RpPairingPeerDeviceC;
 
 void location_simulation_free(struct LocationSimulationHandle *handle);
+void idevice_string_free(char *string);
+void idevice_data_free(uint8_t *data, uintptr_t len);
+
+struct IdeviceFfiError *pairable_host_prepare(
+    const char *name,
+    const char *model,
+    bool allows_pinless_pairing,
+    struct PairableHostHandle **out_handle,
+    char **out_service_id,
+    uint8_t **out_txt_data,
+    uintptr_t *out_txt_len,
+    uint8_t *out_host_alt_irk
+);
+
+struct IdeviceFfiError *pairable_host_accept_fd(
+    struct PairableHostHandle *handle,
+    int32_t fd,
+    void (*pin_cb)(const char *pin, void *context),
+    void *ctx,
+    struct RpPairingPeerDeviceC **out_peer_device,
+    struct RpPairingFileHandle **out_pairing_file
+);
+
+void pairable_host_free(struct PairableHostHandle *handle);
 
 struct PairableHostCancel *pairable_host_cancel_new(void);
 void pairable_host_cancel_signal(const struct PairableHostCancel *cancel);

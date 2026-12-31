@@ -566,7 +566,21 @@ final class LocationSpoofer: ObservableObject {
         }
     }
 
-    private var remotePairingCancelPtr: OpaquePointer?
+    private final class AtomicCancelFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var canceled = false
+        var isCanceled: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return canceled
+        }
+        func set(_ value: Bool) {
+            lock.lock(); canceled = value; lock.unlock()
+        }
+    }
+
+    private var activeNetService: NetService?
+    private var activeListenFd: Int32 = -1
+    private let cancelFlag = AtomicCancelFlag()
     private let pairingQueue = DispatchQueue(label: "com.doom.locationvpn.remotepairing", qos: .userInitiated)
     private let keepAlive = BackgroundPairingKeepAlive()
     private let bridge = IDeviceLocationBridge()
@@ -698,7 +712,7 @@ final class LocationSpoofer: ObservableObject {
         refreshPairingFileState()
     }
 
-    // MARK: - On-Device 6-Digit PIN Remote Pairing (With Background Keep-Alive + Push Notification!)
+    // MARK: - Native iOS Bonjour (NetService) + Dual-Stack TCP + pairable_host_accept_fd
 
     private final class PinCallbackBox {
         let onPin: (String) -> Void
@@ -713,16 +727,128 @@ final class LocationSpoofer: ObservableObject {
         cancelOnDeviceRemotePairing()
         PairingNotifier.requestPermission()
 
+        cancelFlag.set(false)
+        let localCancelFlag = cancelFlag
         isRemotePairingActive = true
         livePairingPIN = nil
         remotePairingError = nil
         remotePairingSucceeded = false
 
-        // Keep process & TCP socket alive while user navigates to iPhone Settings!
+        // Keep process & TCP socket alive while user is inside iPhone Settings
         keepAlive.start()
 
-        let cancelPtr = pairable_host_cancel_new()
-        remotePairingCancelPtr = cancelPtr
+        // 1. Prepare host identity & Bonjour TXT records via Rust FFI
+        var hostHandlePtr: OpaquePointer?
+        var serviceIdPtr: UnsafeMutablePointer<CChar>?
+        var txtDataPtr: UnsafeMutablePointer<UInt8>?
+        var txtLen: Int = 0
+        var hostAltIrk = [UInt8](repeating: 0, count: 16)
+
+        let prepErr: UnsafeMutablePointer<IdeviceFfiError>? = "DoomGPS".withCString { cName in
+            "Mac17,7".withCString { cModel in
+                hostAltIrk.withUnsafeMutableBufferPointer { irkBuf in
+                    pairable_host_prepare(
+                        cName,
+                        cModel,
+                        false,
+                        &hostHandlePtr,
+                        &serviceIdPtr,
+                        &txtDataPtr,
+                        &txtLen,
+                        irkBuf.baseAddress
+                    )
+                }
+            }
+        }
+
+        if let prepErr {
+            let msg = prepErr.pointee.message.map { String(cString: $0) } ?? "pairable_host_prepare failed"
+            idevice_error_free(prepErr)
+            keepAlive.stop()
+            isRemotePairingActive = false
+            remotePairingError = msg
+            return
+        }
+
+        guard let hostHandle = hostHandlePtr,
+              let cServiceId = serviceIdPtr,
+              let cTxtPtr = txtDataPtr else {
+            keepAlive.stop()
+            isRemotePairingActive = false
+            remotePairingError = "Failed to initialize pairable host."
+            return
+        }
+
+        let serviceId = String(cString: cServiceId)
+        let txtPlistData = Data(bytes: cTxtPtr, count: txtLen)
+        idevice_string_free(cServiceId)
+        idevice_data_free(cTxtPtr, txtLen)
+
+        // Convert XML plist TXT dictionary into NetService TXT record dictionary
+        var txtDict: [String: Data] = [:]
+        if let parsed = try? PropertyListSerialization.propertyList(from: txtPlistData, format: nil) as? [String: String] {
+            for (k, v) in parsed {
+                txtDict[k] = Data(v.utf8)
+            }
+        }
+
+        // 2. Bind a dual-stack IPv6+IPv4 TCP listening socket on an ephemeral port
+        let listenFd = Darwin.socket(AF_INET6, SOCK_STREAM, 0)
+        guard listenFd >= 0 else {
+            pairable_host_free(hostHandle)
+            keepAlive.stop()
+            isRemotePairingActive = false
+            remotePairingError = "Failed to create TCP listener socket."
+            return
+        }
+
+        var reuse: Int32 = 1
+        setsockopt(listenFd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+        var v6Only: Int32 = 0 // Accept BOTH IPv6 and IPv4 connections!
+        setsockopt(listenFd, IPPROTO_IPV6, IPV6_V6ONLY, &v6Only, socklen_t(MemoryLayout<Int32>.size))
+
+        var bindAddr = sockaddr_in6()
+        bindAddr.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        bindAddr.sin6_family = sa_family_t(AF_INET6)
+        bindAddr.sin6_port = 0
+        bindAddr.sin6_addr = in6addr_any
+
+        let bindRes = withUnsafePointer(to: &bindAddr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                Darwin.bind(listenFd, sockPtr, socklen_t(MemoryLayout<sockaddr_in6>.size))
+            }
+        }
+        guard bindRes == 0, Darwin.listen(listenFd, 8) == 0 else {
+            Darwin.close(listenFd)
+            pairable_host_free(hostHandle)
+            keepAlive.stop()
+            isRemotePairingActive = false
+            remotePairingError = "Failed to bind/listen on local port."
+            return
+        }
+
+        var boundAddr = sockaddr_in6()
+        var boundLen = socklen_t(MemoryLayout<sockaddr_in6>.size)
+        _ = withUnsafeMutablePointer(to: &boundAddr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                Darwin.getsockname(listenFd, sockPtr, &boundLen)
+            }
+        }
+        let assignedPort = Int32(UInt16(bigEndian: boundAddr.sin6_port))
+        activeListenFd = listenFd
+
+        // 3. Publish via Apple's native Bonjour (mDNSResponder) so iOS Developer Mode resolves IP+port instantly!
+        let netService = NetService(
+            domain: "local.",
+            type: "_remotepairing-pairable-host._tcp.",
+            name: serviceId,
+            port: assignedPort
+        )
+        netService.includesPeerToPeer = true
+        netService.setTXTRecord(NetService.data(fromTXTRecord: txtDict))
+        netService.schedule(in: .main, forMode: .common)
+        netService.publish()
+        activeNetService = netService
 
         let destPath = rpPairingFileURL.path
         let box = PinCallbackBox { [weak self] rawPin in
@@ -735,7 +861,7 @@ final class LocationSpoofer: ObservableObject {
                 formatted = rawPin
             }
 
-            // Immediately push a local notification banner with the 6-digit PIN!
+            // Immediately fire high-priority notification banner over iPhone Settings!
             PairingNotifier.sendPinNotification(formattedPin: formatted)
 
             Task { @MainActor [weak self] in
@@ -745,9 +871,12 @@ final class LocationSpoofer: ObservableObject {
         }
         let retainedCtx = Unmanaged.passRetained(box).toOpaque()
 
+        // 4. Accept incoming device connections on background queue and run SRP pair-setup via pairable_host_accept_fd
         pairingQueue.async { [weak self] in
             defer {
                 Unmanaged<PinCallbackBox>.fromOpaque(retainedCtx).release()
+                pairable_host_free(hostHandle)
+                Darwin.close(listenFd)
             }
 
             let pinCallback: @convention(c) (UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { cPin, ctx in
@@ -757,93 +886,98 @@ final class LocationSpoofer: ObservableObject {
                 cbBox.onPin(pinStr)
             }
 
-            var rpFilePtr: OpaquePointer?
-            let errPtr: UnsafeMutablePointer<IdeviceFfiError>? = "DoomGPS".withCString { cName in
-                "Mac17,7".withCString { cModel in
-                    pairable_host_accept(
-                        cName,
-                        cModel,
-                        0,
-                        pinCallback,
-                        retainedCtx,
-                        cancelPtr,
-                        nil,
-                        nil,
-                        &rpFilePtr
-                    )
-                }
-            }
+            while !localCancelFlag.isCanceled {
+                var pfd = pollfd(fd: listenFd, events: Int16(POLLIN), revents: 0)
+                let ready = Darwin.poll(&pfd, 1, 250)
+                if ready <= 0 { continue }
+                if (pfd.revents & Int16(POLLIN)) == 0 { continue }
 
-            if let errPtr {
-                let msg = errPtr.pointee.message.map { String(cString: $0) } ?? "Remote pairing error"
-                let code = errPtr.pointee.code
-                idevice_error_free(errPtr)
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.keepAlive.stop()
-                    self.releaseCancelToken()
-                    self.isRemotePairingActive = false
-                    if !msg.localizedCaseInsensitiveContains("CanceledByUser") {
-                        self.remotePairingError = "[\(code)] \(msg)"
+                var peerStorage = sockaddr_storage()
+                var peerLen = socklen_t(MemoryLayout<sockaddr_storage>.size)
+                let clientFd = withUnsafeMutablePointer(to: &peerStorage) { ptr in
+                    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                        Darwin.accept(listenFd, sockPtr, &peerLen)
                     }
                 }
-                return
-            }
+                if clientFd < 0 { continue }
 
-            if let rpFile = rpFilePtr {
-                let writeErr = destPath.withCString { cPath in
-                    rp_pairing_file_write(rpFile, cPath)
-                }
-                rp_pairing_file_free(rpFile)
+                var rpFilePtr: OpaquePointer?
+                let acceptErr = pairable_host_accept_fd(
+                    hostHandle,
+                    clientFd,
+                    pinCallback,
+                    retainedCtx,
+                    nil,
+                    &rpFilePtr
+                )
+                Darwin.close(clientFd)
 
-                if let writeErr {
-                    let msg = writeErr.pointee.message.map { String(cString: $0) } ?? "Failed to write pairing file"
-                    idevice_error_free(writeErr)
+                if let acceptErr {
+                    let msg = acceptErr.pointee.message.map { String(cString: $0) } ?? "Pairing handshake error"
+                    idevice_error_free(acceptErr)
+                    // Keep listening in case iOS retries after a quick probe or passcode retry
                     Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        self.keepAlive.stop()
-                        self.releaseCancelToken()
-                        self.isRemotePairingActive = false
-                        self.remotePairingError = msg
+                        if !localCancelFlag.isCanceled {
+                            self?.remotePairingError = msg
+                        }
+                    }
+                    continue
+                }
+
+                if let rpFile = rpFilePtr {
+                    let writeErr = destPath.withCString { cPath in
+                        rp_pairing_file_write(rpFile, cPath)
+                    }
+                    rp_pairing_file_free(rpFile)
+
+                    if let writeErr {
+                        let msg = writeErr.pointee.message.map { String(cString: $0) } ?? "Failed to write pairing file"
+                        idevice_error_free(writeErr)
+                        Task { @MainActor [weak self] in
+                            self?.finishPairingUI(success: false, error: msg)
+                        }
+                        return
+                    }
+
+                    PairingNotifier.sendSuccessNotification()
+                    Task { @MainActor [weak self] in
+                        self?.finishPairingUI(success: true, error: nil)
                     }
                     return
                 }
-
-                PairingNotifier.sendSuccessNotification()
-
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.keepAlive.stop()
-                    self.releaseCancelToken()
-                    AppConstants.sharedDefaults.set("DoomGPS.rppairing", forKey: AppConstants.StorageKey.pairingFileMetaName)
-                    AppConstants.sharedDefaults.set(Date(), forKey: AppConstants.StorageKey.pairingFileMetaDate)
-                    self.refreshPairingFileState()
-                    self.isRemotePairingActive = false
-                    self.remotePairingSucceeded = true
-                }
-            } else {
-                Task { @MainActor [weak self] in
-                    self?.keepAlive.stop()
-                    self?.releaseCancelToken()
-                    self?.isRemotePairingActive = false
-                }
             }
         }
     }
 
-    func cancelOnDeviceRemotePairing() {
-        if let cancelPtr = remotePairingCancelPtr {
-            pairable_host_cancel_signal(cancelPtr)
-        }
+    private func finishPairingUI(success: Bool, error: String?) {
+        stopBonjourAndSocket()
         keepAlive.stop()
         isRemotePairingActive = false
+        if success {
+            AppConstants.sharedDefaults.set("DoomGPS.rppairing", forKey: AppConstants.StorageKey.pairingFileMetaName)
+            AppConstants.sharedDefaults.set(Date(), forKey: AppConstants.StorageKey.pairingFileMetaDate)
+            refreshPairingFileState()
+            remotePairingError = nil
+            remotePairingSucceeded = true
+        } else if let error {
+            remotePairingError = error
+        }
     }
 
-    private func releaseCancelToken() {
-        if let cancelPtr = remotePairingCancelPtr {
-            pairable_host_cancel_free(cancelPtr)
-            remotePairingCancelPtr = nil
+    private func stopBonjourAndSocket() {
+        if let service = activeNetService {
+            service.stop()
+            service.remove(from: .main, forMode: .common)
+            activeNetService = nil
         }
+        activeListenFd = -1
+    }
+
+    func cancelOnDeviceRemotePairing() {
+        cancelFlag.set(true)
+        stopBonjourAndSocket()
+        keepAlive.stop()
+        isRemotePairingActive = false
     }
 
     // MARK: - Location Simulation API

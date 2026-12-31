@@ -211,22 +211,36 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Top Floating Liquid Glass Status Bar
+    // MARK: - Top Floating DoomGPS Brand Status Bar
 
     private var topLiquidStatusPill: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
-                Circle()
-                    .fill(locationSpoofer.isSpoofing ? DoomTheme.lime : DoomTheme.secondaryText(colorScheme))
-                    .frame(width: 9, height: 9)
-                    .shadow(color: locationSpoofer.isSpoofing ? DoomTheme.lime.opacity(0.85) : .clear, radius: 5)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(DoomTheme.limeButtonGradient)
+                        .frame(width: 28, height: 28)
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(DoomTheme.obsidian)
+                }
 
-                Text(locationSpoofer.isSpoofing
-                     ? l10n.tr("status.spoofed_location")
-                     : l10n.tr("status.real_location"))
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(DoomTheme.primaryText(colorScheme))
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("DoomGPS")
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(DoomTheme.primaryText(colorScheme))
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(locationSpoofer.isSpoofing ? DoomTheme.lime : DoomTheme.secondaryText(colorScheme))
+                            .frame(width: 6.5, height: 6.5)
+                        Text(locationSpoofer.isSpoofing
+                             ? l10n.tr("status.spoofed_location")
+                             : l10n.tr("status.real_location"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                            .lineLimit(1)
+                    }
+                }
             }
 
             Spacer()
@@ -236,24 +250,27 @@ struct ContentView: View {
                 showOnboardingSheet = true
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: locationSpoofer.hasPairingFile ? "bolt.fill" : "dot.radiowaves.left.and.right")
+                    Image(systemName: locationSpoofer.hasPairingFile ? "checkmark.seal.fill" : "dot.radiowaves.left.and.right")
                         .font(.system(size: 12, weight: .bold))
                     Text(locationSpoofer.hasPairingFile ? l10n.tr("common.loaded") : l10n.tr("status.pair_badge"))
-                        .font(.system(size: 13, weight: .heavy))
+                        .font(.system(size: 12.5, weight: .heavy))
                 }
-                .foregroundStyle(locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber)
+                .foregroundStyle(locationSpoofer.hasPairingFile ? DoomTheme.obsidian : DoomTheme.amber)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    (locationSpoofer.hasPairingFile ? DoomTheme.lime : DoomTheme.amber).opacity(0.18),
-                    in: Capsule()
-                )
+                .padding(.vertical, 7)
+                .background {
+                    if locationSpoofer.hasPairingFile {
+                        Capsule().fill(DoomTheme.limeButtonGradient)
+                    } else {
+                        Capsule().fill(DoomTheme.amber.opacity(0.18))
+                    }
+                }
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .doomGlassCard(cornerRadius: 999)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .doomGlassCard(cornerRadius: 22)
     }
 
     // MARK: - 3 Circular Glass Side Buttons
@@ -300,27 +317,26 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Bottom Liquid Glass Location Control Card
+    // MARK: - Unique DoomGPS Bottom Liquid Glass Control Card
 
     private var bottomLocationCard: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Image(systemName: "mappin.and.ellipse")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(DoomTheme.lime)
-                    .frame(width: 42, height: 42)
-                    .background(DoomTheme.lime.opacity(0.18), in: Circle())
-
                 VStack(alignment: .leading, spacing: 3) {
                     Text(selectedPlaceLabel)
-                        .font(.system(size: 17, weight: .heavy))
+                        .font(.system(size: 17, weight: .black))
                         .foregroundStyle(DoomTheme.primaryText(colorScheme))
                         .lineLimit(1)
 
-                    Text("\(l10n.tr(settings.movementMode.subtitleKey)) • \(l10n.tr("map.accuracy_label", Int(settings.gpsAccuracyMeters)))")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(DoomTheme.secondaryText(colorScheme))
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(formattedCoordinates(targetCoordinate))
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(DoomTheme.lime)
+
+                        Text("• ±\(Int(settings.gpsAccuracyMeters))m")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(DoomTheme.secondaryText(colorScheme))
+                    }
                 }
 
                 Spacer(minLength: 4)
@@ -331,16 +347,51 @@ struct ContentView: View {
                     showSaveFavoriteAlert = true
                 } label: {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(DoomTheme.amber)
-                        .frame(width: 38, height: 38)
-                        .background(DoomTheme.amber.opacity(0.18), in: Circle())
+                        .frame(width: 36, height: 36)
+                        .background(DoomTheme.amber.opacity(0.16), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
 
+            // One-Tap Quick Country Jump Strip (Unique DoomGPS feature!)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(CountryPreset.presets) { country in
+                        let isSelected = country.id == selectedCountry.id
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            selectCountry(country)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(country.flag)
+                                    .font(.system(size: 14))
+                                Text(country.city(isArabic: l10n.isArabic))
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background {
+                                if isSelected {
+                                    Capsule().fill(DoomTheme.limeButtonGradient)
+                                } else {
+                                    Capsule().fill(
+                                        colorScheme == .dark
+                                            ? Color.white.opacity(0.09)
+                                            : Color.black.opacity(0.06)
+                                    )
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
             // 5 Movement Mode Pills Row
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach(MovementMode.allCases) { mode in
                     let isSelected = settings.movementMode == mode
                     Button {
@@ -350,26 +401,28 @@ struct ContentView: View {
                             if mode != .fixed { showJoystick = true }
                         }
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3) {
                             Image(systemName: mode.icon)
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10.5, weight: .bold))
                             Text(l10n.tr(mode.titleKey))
-                                .font(.system(size: 11.5, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                                 .lineLimit(1)
                         }
                         .foregroundStyle(isSelected ? DoomTheme.obsidian : DoomTheme.primaryText(colorScheme))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .padding(.horizontal, 4)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 3)
                         .background {
                             if isSelected {
-                                Capsule().fill(DoomTheme.lime)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(DoomTheme.limeButtonGradient)
                             } else {
-                                Capsule().fill(
-                                    colorScheme == .dark
-                                        ? Color.white.opacity(0.10)
-                                        : Color.black.opacity(0.06)
-                                )
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(
+                                        colorScheme == .dark
+                                            ? Color.white.opacity(0.08)
+                                            : Color.black.opacity(0.05)
+                                    )
                             }
                         }
                     }
@@ -377,7 +430,7 @@ struct ContentView: View {
                 }
             }
 
-            // Primary Lime Pill CTA Button
+            // Primary Signature Emerald-Cyan CTA Button
             Button {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 Task { await handlePrimaryToggle() }
@@ -387,22 +440,22 @@ struct ContentView: View {
                         ProgressView()
                             .tint(isSessionActive ? .white : DoomTheme.obsidian)
                     } else {
-                        Image(systemName: isSessionActive ? "stop.circle.fill" : "pin.fill")
-                            .font(.system(size: 16, weight: .bold))
+                        Image(systemName: isSessionActive ? "stop.circle.fill" : "bolt.fill")
+                            .font(.system(size: 16, weight: .black))
                     }
 
                     Text(primaryButtonTitle)
-                        .font(.system(size: 16.5, weight: .heavy))
+                        .font(.system(size: 16.5, weight: .black))
                 }
                 .foregroundStyle(isSessionActive ? Color.white : DoomTheme.obsidian)
                 .frame(maxWidth: .infinity)
-                .frame(height: 52)
+                .frame(height: 50)
                 .background {
-                    Capsule()
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .fill(isSessionActive ? DoomTheme.stopButtonGradient : DoomTheme.limeButtonGradient)
                 }
                 .shadow(
-                    color: (isSessionActive ? DoomTheme.coral : DoomTheme.lime).opacity(0.42),
+                    color: (isSessionActive ? DoomTheme.coral : DoomTheme.lime).opacity(0.45),
                     radius: 14,
                     x: 0,
                     y: 6
@@ -410,11 +463,11 @@ struct ContentView: View {
             }
             .disabled(isPrimaryBusy)
         }
-        .padding(16)
+        .padding(14)
         .doomGlassCard(
-            cornerRadius: 28,
-            borderColor: isSessionActive ? DoomTheme.lime.opacity(0.65) : nil,
-            lineWidth: isSessionActive ? 1.4 : 1.0
+            cornerRadius: 26,
+            borderColor: isSessionActive ? DoomTheme.lime.opacity(0.70) : nil,
+            lineWidth: isSessionActive ? 1.5 : 1.0
         )
     }
 
